@@ -17,7 +17,7 @@ Open http://localhost:3000. Verification codes are printed in the terminal inste
 The live site runs on Cloudflare: its network serves the pages, and one Durable Object holds the database, files and rules.
 1. In Cloudflare, open Workers & Pages, choose Create application, and connect this GitHub repository. Deploy command: `npx wrangler deploy`.
 2. In Brevo, confirm the sender email and create an API key.
-3. In the project's settings on Cloudflare, add `BREVO_API_KEY` as a secret, and `MAIL_FROM`, `CONTACT_EMAIL` and `OPERATOR_NAME`. The diary stays closed until all four are there.
+3. In the project's settings on Cloudflare, add `BREVO_API_KEY` as a secret. `MAIL_FROM`, `CONTACT_EMAIL` and `OPERATOR_NAME` are in `wrangler.jsonc`. The diary stays closed until all four are there.
 
 Every push to GitHub then updates the site by itself. `npm run dev:cloudflare` runs the same thing on your computer, and `npm run test:cloudflare` runs all tests inside Cloudflare's runtime.
 
