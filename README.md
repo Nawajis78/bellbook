@@ -10,7 +10,7 @@ Install Node.js 20 or newer, then:
 
 Open http://localhost:3000. Verification codes are printed in the terminal instead of being emailed.
 
-    npm test        # 22 security and permission tests
+    npm test        # 23 security and permission tests
     npm run check   # looks for leaked keys and unsafe settings
 
 ## Put it online with Cloudflare

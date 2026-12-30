@@ -140,6 +140,14 @@ test('forgotten password works and signs out the old session', async () => {
   assert.equal((await x('POST', '/api/school/reset', { ticket: r.json.ticket, code, password: 'brand-new-secret' })).status, 200);
   assert.equal((await B.boss('GET', '/api/me')).json.role, null); B.boss = x;
 });
+test('a sign-in lasts 30 days for students, and for others only when they ask', async () => {
+  const days = b => Number(b.setCookie.match(/Max-Age=(\d+)/)[1]) / 86400, x = browser(), t = browser(), k = browser(), s = browser();
+  for (const [b, keep] of [[t, undefined], [k, true]]) assert.equal((await b('POST', '/api/enter', { role: 'staff', code: A.me.staffCode, password: 'teacher-pass', keep })).status, 200);
+  assert.equal((await s('POST', '/api/enter', { role: 'student', code: A.me.studentCode, password: 'student-pass' })).status, 200);
+  assert.equal(days(t), .5); assert.equal(days(k), 30); assert.equal(days(s), 30);
+  await x('POST', '/api/school/login', { email: A.email, password: 'a-long-secret-1' }); assert.ok(days(x) < 1); await x('POST', '/api/school/login', { email: A.email, password: 'a-long-secret-1', keep: true }); assert.equal(days(x), 30);
+  await k('POST', '/api/leave'); assert.equal((await k('GET', '/api/me')).json.role, null); assert.equal((await t('GET', '/api/me')).json.role, 'staff', 'other browsers stay signed in');
+});
 test('changing the student password signs every student out', async () => { await B.boss('POST', '/api/school/access', { who: 'student', password: 'another-pass' }); assert.equal((await B.student('GET', '/api/me')).json.role, null); });
 test('students and teachers cannot share one password', async () => assert.equal((await A.boss('POST', '/api/school/access', { who: 'staff', password: 'student-pass' })).status, 400));
 test('nothing secret is stored in readable form', async () => { const s = JSON.stringify([await all('SELECT * FROM schools'), await all('SELECT * FROM sessions'), await all('SELECT * FROM pending'), await all('SELECT * FROM hits')]); for (const x of ['a-long-secret-1', 'student-pass', 'teacher-pass', '10.0.0.']) assert.ok(!s.includes(x), x); });

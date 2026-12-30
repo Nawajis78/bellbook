@@ -37,10 +37,11 @@ function link(v) {
 }
 
 /* ---------- sessions ---------- */
-async function start(school, role) {
+async function start(school, role, keep) {
+  const hours = keep === true ? 24 * 30 : HOURS[role];        // "Keep me signed in" is only for a person's own phone or computer
   const token = randomBytes(32).toString('base64url');       // only a fingerprint of it is stored
-  await run('INSERT INTO sessions(id,school,role,expires) VALUES(?,?,?,?)', sha(token), school, role, Date.now() + HOURS[role] * 36e5);
-  return { cookie: [token, HOURS[role] * 3600] };
+  await run('INSERT INTO sessions(id,school,role,expires) VALUES(?,?,?,?)', sha(token), school, role, Date.now() + hours * 36e5);
+  return { cookie: [token, hours * 3600] };
 }
 const need = (s, ...roles) => { if (!s) throw new Refuse(401, 'Please open the diary again with your code.'); if (!roles.includes(s.role)) throw new Refuse(403, 'You do not have permission to do that.'); };
 const mine = async (table, rowId, s) => {                    // a row of another school looks exactly like a missing row
@@ -116,7 +117,7 @@ export const routes = {
     const school = await one(`SELECT id,${col}_pass AS pass FROM schools WHERE ${col}_code=?`, code);
     if (!await matches(b.password ?? '', school?.pass)) throw new Refuse(401, 'The code or password is wrong. Check with your school.');
     await Promise.all([a, c, d].map(forgive));               // only wrong tries count, because a whole school may share one internet address
-    return start(school.id, col);
+    return start(school.id, col, b.keep);
   },
   async 'POST /api/leave'({ s }) { if (s) await run('DELETE FROM sessions WHERE id=?', s.id); return { cookie: ['', 0] }; },
   async 'POST /api/staff/name'({ b, s, ip }) {
@@ -164,7 +165,7 @@ export const routes = {
     const school = await one('SELECT id,pass FROM schools WHERE email=?', mail);
     if (!await matches(b.password ?? '', school?.pass)) throw new Refuse(401, 'The email or password is wrong.');
     await forgive(a); await forgive(c);
-    return start(school.id, 'school');
+    return start(school.id, 'school', b.keep);
   },
   async 'POST /api/school/forgot'({ b, ip }) {
     await hit(`reg:${ip}`, 6, 60);
