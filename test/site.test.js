@@ -1,7 +1,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 // "npm test" checks the ordinary server. "npm run test:cloudflare" checks the same things inside Cloudflare's own runtime.
-const { base, outbox, one, all, stop } = await (await import(process.env.TARGET === 'cloudflare' ? './on-cloudflare.js' : './on-node.js')).start();
+const { base, outbox, one, all, stop, mailArrives } = await (await import(process.env.TARGET === 'cloudflare' ? './on-cloudflare.js' : './on-node.js')).start();
 let n = 0;
 after(stop);
 
@@ -10,6 +10,7 @@ function browser(ip = `10.0.0.${++n}`) {
   const go = async (method, path, body, extra = {}) => {
     const isFile = Buffer.isBuffer(body);
     const r = await fetch(base + path, { method, headers: { cookie, 'x-forwarded-for': ip, origin: base, 'x-requested-with': 'bellbook', 'content-type': isFile ? 'application/octet-stream' : 'application/json', ...extra }, body: method === 'GET' ? undefined : isFile ? body : JSON.stringify(body ?? {}) });
+    if (r.ok && /register|forgot/.test(path)) await mailArrives?.();
     const c = r.headers.get('set-cookie'); if (c) { go.setCookie = c; cookie = c.split(';')[0]; }
     const buf = Buffer.from(await r.arrayBuffer()); let json = {}; try { json = JSON.parse(buf); } catch {}
     return { status: r.status, json, buf, headers: r.headers };
