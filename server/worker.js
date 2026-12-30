@@ -9,6 +9,7 @@ import { answer } from './core.js';
 export default {
   fetch(request, env) {
     if (config.prod && new URL(request.url).protocol !== 'https:') return Response.redirect(request.url.replace(/^http:/, 'https:'), 308);
+    if (!new URL(request.url).pathname.startsWith('/api/') && ['GET', 'HEAD'].includes(request.method) && new URL(request.url).pathname !== '/healthz') return env.ASSETS.fetch(request);
     return env.DIARY.get(env.DIARY.idFromName('main')).fetch(request);
   },
 };

@@ -124,6 +124,10 @@ test('password guessing is slowed down, but correct sign-ins are not blocked', a
   const x = browser(); let last; for (let i = 0; i < 12; i++) last = await x('POST', '/api/enter', { role: 'student', code: B.me.studentCode, password: 'wrong-' + i }); assert.equal(last.status, 429);
   const lab = '10.9.9.9'; for (let i = 0; i < 25; i++) assert.equal((await browser(lab)('POST', '/api/enter', { role: 'student', code: B.me.studentCode, password: 'student-pass' })).status, 200);
 });
+test('changing IPv6 address inside one home does not reset the guessing limit', async () => {
+  let last; for (let i = 0; i < 12; i++) last = await browser(`2001:db8:1:2:${i + 1}::${i + 7}`)('POST', '/api/enter', { role: 'student', code: 'S-NOBODY-1', password: 'x' }); assert.equal(last.status, 429);
+  assert.equal((await browser('2001:db8:1:3::7')('POST', '/api/enter', { role: 'student', code: 'S-NOBODY-1', password: 'x' })).status, 401);
+});
 test('email codes: five tries only, and registration does not reveal who has an account', async () => {
   const x = browser(), r = await x('POST', '/api/school/register', { name: 'Third School', email: 'third@school.example', password: 'a-long-secret-1', agree: true }), good = outbox.at(-1).text.match(/\d{6}/)[0], bad = good === '000000' ? '111111' : '000000';
   for (let i = 0; i < 5; i++) assert.equal((await x('POST', '/api/school/verify', { ticket: r.json.ticket, code: bad })).status, 400);

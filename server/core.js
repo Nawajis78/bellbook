@@ -1,7 +1,7 @@
 // What happens to every request, whichever server it arrives through.
 import { config } from './config.js';
 import { one } from './db.js';
-import { Refuse, headers, sameSite, readCookie, makeCookie, sha } from './security.js';
+import { Refuse, headers, sameSite, readCookie, makeCookie, sha, sameVisitor } from './security.js';
 import { routes } from './routes.js';
 
 // A light overall limit per address, kept in memory so ordinary reading costs no database writes.
@@ -20,7 +20,7 @@ export async function answer(req) {
 
     if (!path.startsWith('/api/')) return reply(404, 'text/plain; charset=utf-8', 'Not found');
 
-    const who = req.ip;
+    const who = sameVisitor(req.ip);
     busy(who);
     const write = req.method !== 'GET';
     if (write && !sameSite(req)) throw new Refuse(403, 'This request did not come from the diary website.');

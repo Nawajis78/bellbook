@@ -42,6 +42,12 @@ export function ip(req) {
   const list = String(req.headers['x-forwarded-for'] || '').split(',').map(s => s.trim()).filter(Boolean);
   return (config.proxyHops && list.at(-config.proxyHops)) || req.socket.remoteAddress || '?';
 }
+// One home or phone can switch between billions of IPv6 addresses, so all of them count as one visitor.
+export function sameVisitor(a) {
+  if (!a.includes(':') || a.includes('.')) return a;
+  const [l, r = []] = a.split('::').map(x => x.split(':').filter(Boolean));
+  return [...l, ...Array(Math.max(0, 8 - l.length - r.length)).fill('0'), ...r].slice(0, 4).map(x => parseInt(x, 16).toString(16)).join(':');
+}
 export const cookieName = config.prod ? '__Host-sid' : 'sid';
 export const readCookie = req => (req.headers.cookie || '').split(/;\s*/).find(c => c.startsWith(cookieName + '='))?.slice(cookieName.length + 1);
 export const makeCookie = (value, seconds) => `${cookieName}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${seconds}${config.prod ? '; Secure' : ''}`;

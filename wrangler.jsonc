@@ -3,7 +3,8 @@
   "name": "bellbook",
   "main": "server/worker.js",
   "compatibility_date": "2026-08-04",
-  "assets": { "directory": "public" },
+  // The front page passes through worker.js first, so plain http is always sent on to https.
+  "assets": { "directory": "public", "binding": "ASSETS", "run_worker_first": ["/", "/api/*"] },
   "durable_objects": { "bindings": [{ "name": "DIARY", "class_name": "Diary" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Diary"] }],
   // The free plan holds 1 GB, so the diary stops accepting files a little before that.
