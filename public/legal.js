@@ -1,0 +1,30 @@
+// The two legal pages, in plain language. {op} and {mail} are filled in from the server settings.
+const LEGAL = {
+  privacy: ['Privacy policy', 'Last updated 30 December 2026', [
+    ['Who runs this website', '{op} runs this website. Write to {mail} about anything on this page. Each school decides what is posted in its own diary, so for questions about a post, ask your school first.'],
+    ['Students: what we collect', 'We do not ask students for a name, email, phone number, photo or date of birth, and there are no student accounts. Everyone in a school uses the same school code and password, so we cannot tell which student is reading.', ['Your chosen class and the homework you tick off are saved only in your own browser. They are not sent to us.', 'We do not show ads, build profiles or track you across other websites.']],
+    ['Teachers: what we collect', 'The school adds a teacher\'s name, classes and subjects. The name appears beside what that teacher posts, and students of the school can see it.'],
+    ['Schools: what we collect', 'We keep the school\'s name, its email address, its classes and subjects, and everything it posts, including files. When the browser can open a photo, it is saved again before sending, which removes hidden details such as the place it was taken. Passwords are stored in scrambled form (hashed), so nobody can read them, including us.'],
+    ['Cookies', 'We use one cookie. It keeps you signed in and contains only a random number. It lasts up to 30 days for students, 12 hours for teachers and 8 hours for schools. There are no advertising or analytics cookies. Fonts and pictures are stored on this website, so opening it sends nothing to Google or any other font company.'],
+    ['Safety records', 'To stop password guessing, we count recent failed tries using a scrambled form of the internet address. These counts are normally cleared within about a day. If something breaks, an error record may be kept by our hosting company for a short time.'],
+    ['Who can see a school\'s diary', 'Anyone with that school\'s code and password. Other schools cannot see it. We do not sell information. We share it only with the companies that make the site work: our hosting company, our database company and Brevo, which sends verification emails to schools. They may store information in other countries.'],
+    ['What schools and teachers must not post', 'Because one password is shared by many people, do not post marks, attendance, health details, phone numbers, addresses, or photos in which students can be recognised.'],
+    ['How long we keep things', 'Posts stay until the teacher or the school removes them. When a school deletes its diary, its posts, files, teacher names and account are removed from our live database straight away. Backup copies held by our database company can take longer to disappear.'],
+    ['Your choices', 'You can ask to see, correct or delete personal information about you or your child. Students and parents can ask the school or write to {mail}. Schools can delete everything themselves on the Account page.'],
+    ['Security', 'We use encrypted connections, scrambled passwords, limits on wrong tries, and checks that keep each school separate. No website can promise perfect safety. If a leak affects your information, we will tell the affected schools and the authorities as the law requires.'],
+    ['Changes', 'If we change this policy in an important way, we will show a notice on the website before the change applies.'],
+  ]],
+  terms: ['Terms and conditions', 'Last updated 30 December 2026', [
+    ['Agreeing to these terms', 'By using this website you agree to these terms. If you are under 18, use it with the permission of your parent, guardian or school. {op} runs the website.'],
+    ['Registering a school', 'Only someone allowed to act for the school may register it.', ['Use an email address the school controls.', 'Do not register a school you do not represent, or pretend to be another school.', 'We may remove a registration that looks false.']],
+    ['Codes and passwords', 'Each school is responsible for its codes and passwords.', ['Give the school code only to that school\'s students and their parents.', 'Never share the staff code or staff password with students.', 'Teachers share one staff password, so change it whenever a teacher leaves or you think it has leaked.', 'Schools can give each teacher a PIN. Teachers must keep it private.']],
+    ['What you may post', 'Post only school work and school information that you have the right to share.', ['Do not upload whole textbooks or other copyrighted work without permission.', 'Do not post private details about students.', 'Do not post anything harmful, hateful, false or illegal, or any file meant to damage a device.']],
+    ['Your content stays yours', 'Schools and teachers keep ownership of what they post. You let us store it and show it to your school, only so the website can work.'],
+    ['Fair use', 'Do not try to break in, guess passwords, collect other schools\' information, or overload the website. We limit file size, storage and the number of posts each day.'],
+    ['Removing content or access', 'We may remove content or close a diary that breaks these terms. When we reasonably can, we will tell the school first and explain why. To report a problem, write to {mail}.'],
+    ['No guarantee', 'We try to keep the website correct and running, but it may sometimes stop or contain mistakes. Keep your own copies of important files, and confirm important dates with the school.'],
+    ['Our responsibility', 'As far as the law allows, we are not responsible for losses caused by missed work, wrong posts, lost files or shared passwords. Nothing here removes rights that the law gives you.'],
+    ['Ending', 'A school can delete its diary at any time from the Account page. You can stop using the website whenever you like.'],
+    ['Law', 'These terms follow the laws of India.'],
+  ]],
+};

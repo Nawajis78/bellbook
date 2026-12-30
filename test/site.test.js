@@ -1,0 +1,153 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+Object.assign(process.env, { DATABASE_URL: 'file:' + (process.env.TMPDIR || '/tmp') + `/bellbook-test-${process.pid}.db`, PORT: '0', QUIET: '1', PROXY_HOPS: '1' });
+const { server } = await import('../server/index.js'), { outbox } = await import('../server/mail.js'), { one, all } = await import('../server/db.js');
+let base, n = 0;
+before(async () => { if (!server.listening) await new Promise(r => server.once('listening', r)); base = 'http://localhost:' + server.address().port; });
+after(() => server.close());
+
+function browser(ip = `10.0.0.${++n}`) {
+  let cookie = '';
+  const go = async (method, path, body, extra = {}) => {
+    const isFile = Buffer.isBuffer(body);
+    const r = await fetch(base + path, { method, headers: { cookie, 'x-forwarded-for': ip, origin: base, 'x-requested-with': 'bellbook', 'content-type': isFile ? 'application/octet-stream' : 'application/json', ...extra }, body: method === 'GET' ? undefined : isFile ? body : JSON.stringify(body ?? {}) });
+    const c = r.headers.get('set-cookie'); if (c) { go.setCookie = c; cookie = c.split(';')[0]; }
+    const buf = Buffer.from(await r.arrayBuffer()); let json = {}; try { json = JSON.parse(buf); } catch {}
+    return { status: r.status, json, buf, headers: r.headers };
+  };
+  return go;
+}
+async function makeSchool(name) {
+  const boss = browser(), email = `${name.toLowerCase()}@school.example`;
+  const reg = await boss('POST', '/api/school/register', { name: name + ' School', email, password: 'a-long-secret-1', agree: true });
+  assert.equal(reg.status, 200, JSON.stringify(reg.json));
+  const code = outbox.at(-1).text.match(/\d{6}/)[0];
+  assert.equal((await boss('POST', '/api/school/verify', { ticket: reg.json.ticket, code })).status, 200);
+  await boss('POST', '/api/school/access', { who: 'student', password: 'student-pass' });
+  let me = (await boss('POST', '/api/school/access', { who: 'staff', password: 'teacher-pass' })).json;
+  me = (await boss('POST', '/api/teachers', { name: 'Ms Roy', classes: [me.classes[0].id], subjects: [me.subjects[0].id] })).json;
+  me = (await boss('POST', '/api/teachers', { name: 'Mr Ali', classes: [me.classes[0].id], subjects: [me.subjects[0].id] })).json;
+  const student = browser(), teacher = browser();
+  assert.equal((await student('POST', '/api/enter', { role: 'student', code: me.studentCode, password: 'student-pass' })).status, 200);
+  assert.equal((await teacher('POST', '/api/enter', { role: 'staff', code: me.staffCode, password: 'teacher-pass' })).status, 200);
+  await teacher('POST', '/api/staff/name', { teacher: me.teachers.find(t => t.name === 'Ms Roy').id });
+  const post = { class: me.classes[0].id, subject: me.subjects[0].id, type: 'homework', title: 'Read page 4', details: '', day: '2027-01-05', due: '2027-01-06' };
+  return { boss, student, teacher, me, post, email, list: `/api/items?class=${me.classes[0].id}&from=2027-01-01&to=2027-01-31` };
+}
+let A, B;
+test('a school can register, share codes, and teachers can post for students to read', async () => {
+  A = await makeSchool('Lotus'); B = await makeSchool('Neem');
+  const f = await A.teacher('POST', '/api/files?name=' + encodeURIComponent('../नोट्स<b>.exe'), Buffer.concat([Buffer.from('%PDF-1.7 '), Buffer.alloc(1300000, 7)]));
+  assert.equal(f.status, 200); assert.equal(f.json.name, '..नोट्सb.pdf');
+  const p = await A.teacher('POST', '/api/items', { ...A.post, files: [f.json.id] }); assert.equal(p.status, 200, JSON.stringify(p.json)); A.item = p.json.id; A.file = f.json.id;
+  const seen = (await A.student('GET', A.list)).json.items; assert.equal(seen.length, 1); assert.equal(seen[0].by, 'Ms Roy');
+  const d = await A.student('GET', '/api/files/' + f.json.id); assert.equal(d.buf.length, 1300009); assert.match(d.headers.get('content-disposition'), /^attachment/);
+});
+test('students can only read', async () => {
+  for (const [m, p, b] of [['POST', '/api/items', A.post], ['DELETE', '/api/items/' + A.item], ['PUT', '/api/items/' + A.item, A.post], ['POST', '/api/teachers', {}], ['POST', '/api/lists', {}], ['POST', '/api/school/access', { who: 'student', password: 'hacked-pass' }], ['POST', '/api/school/delete', {}], ['POST', '/api/staff/name', {}]]) assert.equal((await A.student(m, p, b)).status, 403, p);
+  assert.equal((await A.student('POST', '/api/files?name=a.pdf', Buffer.from('%PDF-'))).status, 403);
+  const me = (await A.student('GET', '/api/me')).json; assert.equal(me.staffCode, undefined); assert.equal(me.teachers, undefined);
+});
+test('teachers cannot reach the school controls, other teachers\' posts, or classes that are not theirs', async () => {
+  for (const p of ['/api/teachers', '/api/lists', '/api/school/access', '/api/school/delete']) assert.equal((await A.teacher('POST', p, {})).status, 403);
+  assert.equal((await A.teacher('POST', '/api/items', { ...A.post, class: A.me.classes[1].id })).status, 403);
+  assert.equal((await A.teacher('POST', '/api/items', { ...A.post, subject: A.me.subjects[1].id })).status, 403);
+  await A.teacher('POST', '/api/staff/name', { teacher: A.me.teachers.find(t => t.name === 'Mr Ali').id });
+  assert.equal((await A.teacher('DELETE', '/api/items/' + A.item)).status, 403);
+  await A.teacher('POST', '/api/staff/name', { teacher: A.me.teachers.find(t => t.name === 'Ms Roy').id });
+});
+test('one school can never see or change another', async () => {
+  assert.equal((await B.student('GET', A.list)).status, 404);
+  assert.equal((await B.student('GET', '/api/files/' + A.file)).status, 404);
+  assert.equal((await B.boss('DELETE', '/api/items/' + A.item)).status, 404);
+  assert.equal((await B.boss('PUT', '/api/items/' + A.item, B.post)).status, 404);
+  assert.equal((await B.boss('POST', '/api/items', { ...B.post, class: A.me.classes[0].id })).status, 404);
+  assert.equal((await B.boss('POST', '/api/teachers', { remove: A.me.teachers[0].id })).status, 404);
+  assert.equal((await B.teacher('POST', '/api/staff/name', { teacher: A.me.teachers[0].id })).status, 404);
+});
+test('nobody gets in without a session', async () => { const x = browser(); assert.equal((await x('GET', A.list)).status, 401); assert.equal((await x('GET', '/api/files/' + A.file)).status, 401); assert.equal((await x('POST', '/api/items', A.post)).status, 401); });
+test('requests from another website are refused', async () => {
+  assert.equal((await A.boss('POST', '/api/lists', { list: 'classes', name: 'Evil' }, { origin: 'https://evil.example' })).status, 403);
+  assert.equal((await A.boss('POST', '/api/lists', { list: 'classes', name: 'Evil' }, { 'x-requested-with': '' })).status, 403);
+  const r = await A.boss('GET', '/api/me', null, { origin: 'https://evil.example' }); assert.equal(r.headers.get('access-control-allow-origin'), null);
+});
+test('SQL and script text is stored as plain text', async () => {
+  const title = `'); DROP TABLE items;-- <img src=x onerror=alert(1)>`;
+  assert.equal((await A.teacher('POST', '/api/items', { ...A.post, title })).status, 200);
+  assert.ok((await A.student('GET', A.list)).json.items.some(i => i.title === title));
+  assert.equal((await browser()('POST', '/api/enter', { role: 'student', code: `' OR 1=1 --`, password: 'x' })).status, 401);
+});
+test('bad links, dates and files are refused', async () => {
+  for (const x of [{ link: 'javascript:alert(1)' }, { link: 'http://a.example' }, { day: '2027-02-31' }, { due: '2026-01-01' }, { title: '' }, { type: 'virus' }, { title: 'a'.repeat(200) }]) assert.equal((await A.teacher('POST', '/api/items', { ...A.post, ...x })).status, 400, JSON.stringify(x));
+  for (const x of ['<html><script>1</script>', '<svg onload=1>', 'MZ program', 'PK\x03\x04 word/ vbaProject']) assert.equal((await A.teacher('POST', '/api/files?name=a.pdf', Buffer.from(x, 'latin1'))).status, 415);
+  assert.equal((await A.teacher('POST', '/api/files?name=a.pdf', Buffer.alloc(10 * 1024 * 1024 + 9, 1)).catch(() => ({ status: 413 }))).status, 413);
+});
+const L = (t, pad = 80) => Buffer.concat([Buffer.from(t, 'latin1'), Buffer.alloc(pad, 32)]);
+test('every ordinary photo and file type can be uploaded, and is named by what it really is', async () => {
+  const good = { jpg: L('\xff\xd8\xff\xe0'), png: L('\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x0a\0\0\0\x0a'), gif: L('GIF89a\x0a\0\x0a\0'), webp: L('RIFF1234WEBP'), avif: L('\0\0\0 ftypavif'), heic: L('\0\0\0 ftypheic'), bmp: L('BM1234\0\0\0\0'), tiff: L('II*\0'), pdf: L('%PDF-1.7'), docx: L('PK\x03\x04 word/document.xml'), pptx: L('PK\x03\x04 ppt/slides'), xlsx: L('PK\x03\x04 xl/workbook.xml'), odt: L('PK\x03\x04' + 'x'.repeat(26) + 'mimetypeapplication/vnd.oasis.opendocument.text'), mp3: L('ID3'), m4a: L('\0\0\0 ftypM4A '), wav: L('RIFF1234WAVE'), ogg: L('OggS'), mp4: L('\0\0\0 ftypisom'), mov: L('\0\0\0 ftypqt  '), webm: L('\x1a\x45\xdf\xa3') };
+  for (const [ext, buf] of Object.entries(good)) { const r = await A.teacher('POST', '/api/files?name=thing.exe', buf); assert.equal(r.status, 200, ext + JSON.stringify(r.json)); assert.equal(r.json.name, 'thing.' + ext); }
+  assert.equal((await A.teacher('POST', '/api/files?name=notes.txt', Buffer.from('Bring a ruler. é'))).json.name, 'notes.txt'); assert.equal((await A.teacher('POST', '/api/files?name=m.csv', Buffer.from('a,b\n1,2'))).json.name, 'm.csv');
+});
+test('files that can hide programs are refused, whatever they are called', async () => {
+  const bad = ['MZ\x90\0', '\x7fELF', '#!/bin/sh\nrm', '<?xml version="1.0"?><svg onload="x">', 'hello <script>x</script>', '<!DOCTYPE html>', 'PK\x03\x04 evil.exe', 'PK\x03\x04 classes.dex AndroidManifest.xml', 'PK\x03\x04 word/ vbaProject.bin', 'PK\x03\x04 xl/ activeX/', '\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1', '%PDF-1.7 /JavaScript (x)', '%PDF-1.7 /Launch', '\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\x0f\0\0\0\x0f\0\0', 'text\0binary', ''];
+  for (const b of bad) for (const n of ['photo.jpg', 'a.pdf', 'a.txt']) assert.equal((await A.teacher('POST', '/api/files?name=' + n, L(b, b ? 40 : 0))).status, 415, b.slice(0, 12) + n);
+});
+test('photos show in the page inside a sandbox; other files are download only; other schools get nothing', async () => {
+  const jpg = (await A.teacher('POST', '/api/files?name=p.jpg', L('\xff\xd8\xff\xe0'))).json, pdf = (await A.teacher('POST', '/api/files?name=p.pdf', L('%PDF-1.4'))).json;
+  assert.equal((await A.student('GET', `/api/files/${jpg.id}?view=1`)).status, 404, 'not posted yet');
+  await A.teacher('POST', '/api/items', { ...A.post, title: 'With photo', files: [jpg.id, pdf.id] });
+  const ten = []; for (let i = 0; i < 10; i++) ten.push((await A.teacher('POST', `/api/files?name=${i}.pdf`, L('%PDF-1.4'))).json.id);
+  const t10 = (await A.teacher('POST', '/api/items', { ...A.post, title: 'Ten', files: ten })).json.id; assert.equal((await A.student('GET', A.list)).json.items.find(i => i.id === t10).files.length, 10);
+  const v = await A.student('GET', `/api/files/${jpg.id}?view=1`); assert.equal(v.status, 200); assert.match(v.headers.get('content-disposition'), /^inline/); assert.match(v.headers.get('content-security-policy'), /sandbox/); assert.equal(v.headers.get('x-content-type-options'), 'nosniff');
+  assert.match((await A.student('GET', `/api/files/${pdf.id}?view=1`)).headers.get('content-disposition'), /^attachment/);
+  assert.equal((await B.student('GET', `/api/files/${jpg.id}?view=1`)).status, 404); assert.equal((await browser()('GET', `/api/files/${jpg.id}?view=1`)).status, 401);
+  assert.equal((await A.student('POST', '/api/files?name=p.jpg', L('\xff\xd8\xff\xe0'))).status, 403);
+});
+test('only the school can make important or whole-school announcements', async () => {
+  const n = { class: '', subject: '', type: 'notice', title: 'School closes early', details: '', day: '2026-06-01', pin: '2027-01-15' };
+  assert.equal((await A.teacher('POST', '/api/items', n)).status, 403); assert.equal((await A.teacher('POST', '/api/items', { ...n, class: A.post.class })).status, 403); assert.equal((await A.teacher('PUT', '/api/items/' + A.item, { ...A.post, type: 'notice', pin: '2027-01-15' })).status, 403); assert.equal((await A.student('POST', '/api/items', n)).status, 403);
+  assert.equal((await A.boss('POST', '/api/items', { ...A.post, pin: '2027-01-15' })).status, 400);
+  const r = await A.boss('POST', '/api/items', n); assert.equal(r.status, 200);
+  assert.ok((await A.student('GET', A.list)).json.items.some(i => i.id === r.json.id && i.pin === '2027-01-15'), 'an old post still shows while it is pinned'); assert.ok(!(await B.student('GET', B.list)).json.items.some(i => i.id === r.json.id));
+  assert.equal((await A.teacher('DELETE', '/api/items/' + r.json.id)).status, 403);
+});
+test('a teacher PIN cannot be skipped, guessed or read', async () => {
+  const roy = A.me.teachers.find(t => t.name === 'Ms Roy').id, made = (await A.boss('POST', '/api/teachers', { pinFor: roy })).json; assert.match(made.newPin.pin, /^\d{6}$/);
+  assert.equal((await A.teacher('POST', '/api/items', A.post)).status, 403, 'setting a PIN ends older sessions under that name');
+  assert.equal((await A.teacher('POST', '/api/teachers', { pinFor: roy })).status, 403); assert.equal((await B.boss('POST', '/api/teachers', { pinFor: roy })).status, 404);
+  assert.equal((await A.teacher('POST', '/api/staff/name', { teacher: roy })).status, 403); assert.equal((await A.teacher('POST', '/api/staff/name', { teacher: roy, pin: { a: 1 } })).status, 403);
+  assert.equal((await A.teacher('POST', '/api/staff/name', { teacher: roy, pin: made.newPin.pin })).status, 200); assert.equal((await A.teacher('POST', '/api/items', A.post)).status, 200);
+  assert.ok(!JSON.stringify((await A.teacher('GET', '/api/me')).json).includes(made.newPin.pin)); assert.ok(!JSON.stringify(await all('SELECT * FROM teachers')).includes(made.newPin.pin));
+  const thief = browser(); await thief('POST', '/api/enter', { role: 'staff', code: A.me.staffCode, password: 'teacher-pass' }); let last; for (let i = 0; i < 6; i++) last = await thief('POST', '/api/staff/name', { teacher: roy, pin: made.newPin.pin === '000000' ? '111111' : '000000' }); assert.equal(last.status, 429); assert.equal((await thief('POST', '/api/staff/name', { teacher: roy, pin: made.newPin.pin })).status, 429);
+  assert.equal((await A.boss('POST', '/api/teachers', { pinFor: roy, off: true })).json.teachers.find(t => t.id === roy).locked, false); await A.teacher('POST', '/api/staff/name', { teacher: roy });
+});
+test('password guessing is slowed down, but correct sign-ins are not blocked', async () => {
+  const x = browser(); let last; for (let i = 0; i < 12; i++) last = await x('POST', '/api/enter', { role: 'student', code: B.me.studentCode, password: 'wrong-' + i }); assert.equal(last.status, 429);
+  const lab = '10.9.9.9'; for (let i = 0; i < 25; i++) assert.equal((await browser(lab)('POST', '/api/enter', { role: 'student', code: B.me.studentCode, password: 'student-pass' })).status, 200);
+});
+test('email codes: five tries only, and registration does not reveal who has an account', async () => {
+  const x = browser(), r = await x('POST', '/api/school/register', { name: 'Third School', email: 'third@school.example', password: 'a-long-secret-1', agree: true }), good = outbox.at(-1).text.match(/\d{6}/)[0], bad = good === '000000' ? '111111' : '000000';
+  for (let i = 0; i < 5; i++) assert.equal((await x('POST', '/api/school/verify', { ticket: r.json.ticket, code: bad })).status, 400);
+  assert.equal((await x('POST', '/api/school/verify', { ticket: r.json.ticket, code: good })).status, 400);
+  const again = await browser()('POST', '/api/school/register', { name: 'Fake', email: A.email, password: 'a-long-secret-1', agree: true }); assert.equal(again.status, 200); assert.deepEqual(Object.keys(again.json), ['ticket']);
+});
+test('forgotten password works and signs out the old session', async () => {
+  const x = browser(), r = await x('POST', '/api/school/forgot', { email: B.email }), code = outbox.at(-1).text.match(/\d{6}/)[0];
+  assert.equal((await x('POST', '/api/school/reset', { ticket: r.json.ticket, code, password: 'brand-new-secret' })).status, 200);
+  assert.equal((await B.boss('GET', '/api/me')).json.role, null); B.boss = x;
+});
+test('changing the student password signs every student out', async () => { await B.boss('POST', '/api/school/access', { who: 'student', password: 'another-pass' }); assert.equal((await B.student('GET', '/api/me')).json.role, null); });
+test('students and teachers cannot share one password', async () => assert.equal((await A.boss('POST', '/api/school/access', { who: 'staff', password: 'student-pass' })).status, 400));
+test('nothing secret is stored in readable form', async () => { const s = JSON.stringify([await all('SELECT * FROM schools'), await all('SELECT * FROM sessions'), await all('SELECT * FROM pending'), await all('SELECT * FROM hits')]); for (const x of ['a-long-secret-1', 'student-pass', 'teacher-pass', '10.0.0.']) assert.ok(!s.includes(x), x); });
+test('safe headers and cookies, and private files are not served', async () => {
+  const r = await browser()('GET', '/'); assert.equal(r.status, 200); for (const k of ['content-security-policy', 'x-content-type-options', 'x-frame-options', 'referrer-policy']) assert.ok(r.headers.get(k), k);
+  assert.match(A.boss.setCookie, /HttpOnly; SameSite=Strict/);
+  for (const p of ['/.env', '/server/config.js', '/../server/db.js', '/%2e%2e/package.json', '/fonts/../app.js/x', '/data/bellbook.db', '/api/__proto__', '/api/constructor']) assert.equal((await browser()('GET', p)).status, 404, p);
+});
+test('deleting a school removes everything it had', async () => {
+  const sid = (await one('SELECT id FROM schools WHERE email=?', A.email)).id; assert.ok((await one('SELECT COUNT(*) n FROM items WHERE school=?', sid)).n > 0);
+  assert.equal((await A.boss('POST', '/api/school/delete', { password: 'nope' })).status, 403);
+  assert.equal((await A.boss('POST', '/api/school/delete', { password: 'a-long-secret-1' })).status, 200);
+  for (const t of ['items', 'files', 'teachers', 'classes', 'subjects', 'sessions']) assert.equal((await one(`SELECT COUNT(*) n FROM ${t} WHERE school=?`, sid)).n, 0);
+  assert.equal((await one('SELECT COUNT(*) n FROM chunks')).n, 0); assert.equal((await one('SELECT COUNT(*) n FROM schools')).n, 1);
+});

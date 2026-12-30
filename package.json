@@ -1,0 +1,19 @@
+{
+  "name": "bellbook",
+  "version": "1.0.0",
+  "description": "A shared school diary: homework, classwork, study material and events in one place",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node server/index.js",
+    "test": "node --test test/site.test.js",
+    "check": "node scripts/check.js"
+  },
+  "dependencies": {
+    "@libsql/client": "^0.18.0"
+  }
+}
