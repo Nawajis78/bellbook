@@ -28,7 +28,7 @@ add('event', null, null, 'Parent and teacher meeting', '9 am to 12 noon, in your
 for (const i of [...db.items]) if (i.class) for (const c of all) if (c !== c8.id) db.items.push({ ...i, id: id(), class: c });   // every class shows the same sample work
 const kept = new Map();
 let role = null, name = null;
-const cut = x => JSON.parse(JSON.stringify(x)), me = () => role ? cut({ role, school: db.school, classes: db.classes, subjects: db.subjects, teachers: db.teachers, me: name, ...(role === 'school' && { email: db.email, studentCode: db.studentCode, staffCode: db.staffCode, ready: db.ready }) }) : { role: null };
+const cut = x => JSON.parse(JSON.stringify(x)), me = () => role ? cut({ role, school: db.school, classes: db.classes, subjects: db.subjects, teachers: db.teachers, me: name, ...(role === 'school' && { email: db.email, studentCode: db.studentCode, staffCode: db.staffCode, studentReady: true, staffReady: true }) }) : { role: null };
 window.demoApi = async (method, path, b = {}, file) => {
   await new Promise(r => setTimeout(r, 120));
   const u = new URL(path, 'https://x'), k = method + ' ' + u.pathname.replace(/\/items\/.+/, '/items/:'), last = u.pathname.split('/').pop();

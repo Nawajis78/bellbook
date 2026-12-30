@@ -65,7 +65,7 @@ async function profile(s) {
     out.teachers = (await all('SELECT * FROM teachers WHERE school=? ORDER BY name', s.school)).map(t => ({ id: t.id, name: t.name, locked: !!t.pin, classes: JSON.parse(t.classes), subjects: JSON.parse(t.subjects) }));
     out.me = s.teacher || null;
   }
-  if (s.role === 'school') Object.assign(out, { email: school.email, studentCode: school.student_code, staffCode: school.staff_code, ready: !!(school.student_pass && school.staff_pass) });
+  if (s.role === 'school') Object.assign(out, { email: school.email, studentCode: school.student_code, staffCode: school.staff_code, studentReady: !!school.student_pass, staffReady: !!school.staff_pass });
   return out;
 }
 
