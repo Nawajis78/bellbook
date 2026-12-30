@@ -2,6 +2,7 @@ import { config } from './config.js';
 import { all, one, run, batch } from './db.js';
 import { Refuse, hash, matches, id, sha, sixDigits, letters, hit, forgive, inspectFile, SHOWN } from './security.js';
 import { send } from './mail.js';
+import { openDemo } from './demo.js';
 import { randomBytes } from 'node:crypto';
 
 export const TYPES = ['homework', 'classwork', 'material', 'worksheet', 'workbook', 'project', 'syllabus', 'event', 'notice'];
@@ -37,8 +38,8 @@ function link(v) {
 }
 
 /* ---------- sessions ---------- */
-async function start(school, role, keep) {
-  const hours = keep === true ? 24 * 30 : HOURS[role];        // "Keep me signed in" is only for a person's own phone or computer
+async function start(school, role, keep, short) {
+  const hours = keep === true ? 24 * 30 : short || HOURS[role];        // "Keep me signed in" is only for a person's own phone or computer
   const token = randomBytes(32).toString('base64url');       // only a fingerprint of it is stored
   await run('INSERT INTO sessions(id,school,role,expires) VALUES(?,?,?,?)', sha(token), school, role, Date.now() + hours * 36e5);
   return { cookie: [token, hours * 3600] };
@@ -129,6 +130,8 @@ export const routes = {
     await Promise.all([a, c, d].map(forgive));               // only wrong tries count, because a whole school may share one internet address
     return start(school.id, col, b.keep);
   },
+  /* the made-up school: anyone may read it, nobody can change it */
+  async 'POST /api/demo'({ ip }) { await hit(`demo:${ip}`, 40, 15); return start(await openDemo(), 'student', false, 12); },
   async 'POST /api/leave'({ s }) { if (s) await run('DELETE FROM sessions WHERE id=?', s.id); return { cookie: ['', 0] }; },
   async 'POST /api/staff/name'({ b, s }) {
     need(s, 'staff');

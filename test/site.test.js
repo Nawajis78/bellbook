@@ -213,6 +213,16 @@ test('the usual tricks hackers try on a new app do not work', async () => {
   assert.equal((await browser()('POST', '/api/school/reset', { ticket: f.json.ticket, code: c2, password: 'a-long-secret-2' })).status, 400, 'locked after five wrong tries');
   const boss = browser(); await boss('POST', '/api/school/login', { email: 'race@school.example', password: 'a-long-secret-1' }); assert.equal((await boss('POST', '/api/school/delete', { password: 'a-long-secret-1' })).status, 200);
 });
+test('anyone can read the demo school, and nobody can change it or see another school from it', async () => {
+  const all5 = await Promise.all(Array.from({ length: 5 }, () => { const x = browser(); return x('POST', '/api/demo').then(r => [x, r]); })); for (const [, r] of all5) assert.equal(r.status, 200, JSON.stringify(r.json));
+  const v = all5[0][0], me = (await v('GET', '/api/me')).json, d = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10); assert.equal(me.role, 'student'); assert.equal(me.teachers, undefined);
+  for (const c of me.classes) { const { items } = (await v('GET', `/api/items?class=${c.id}&from=${d(-20)}&to=${d(20)}`)).json; for (let n = -14; n <= 0; n++) assert.ok(items.filter(i => i.day === d(n)).length >= 3, c.name + n);
+    const f = items.find(i => i.files.length).files[0], got = await v('GET', '/api/files/' + f.id); assert.equal(got.status, 200); assert.equal(got.buf.length, f.size); assert.equal((await A.student('GET', '/api/files/' + f.id)).status, 404); }
+  assert.equal((await v('GET', A.list)).status, 404); assert.equal((await v('GET', '/api/files/' + A.file)).status, 404);
+  for (const [m, p] of [['POST', '/api/items'], ['POST', '/api/files?name=a.pdf'], ['POST', '/api/teachers'], ['POST', '/api/lists'], ['POST', '/api/school/access'], ['POST', '/api/school/delete'], ['POST', '/api/staff/name']]) assert.equal((await v(m, p, {})).status, 403, p);
+  for (const code of ['null', 'demo', 'DEMO', 'Greenfield']) assert.notEqual((await browser()('POST', '/api/enter', { role: 'staff', code, password: 'null' })).status, 200);
+  assert.equal((await one("SELECT COUNT(*) n FROM schools WHERE id='demo'")).n, 1);
+});
 test('nothing secret is stored in readable form', async () => { const s = JSON.stringify([await all('SELECT * FROM schools'), await all('SELECT * FROM sessions'), await all('SELECT * FROM pending'), await all('SELECT * FROM hits')]); for (const x of ['a-long-secret-1', 'student-pass', 'teacher-pass', '10.0.0.']) assert.ok(!s.includes(x), x); });
 test('safe headers and cookies, and private files are not served', async () => {
   const r = await browser()('GET', '/'); assert.equal(r.status, 200); for (const k of ['content-security-policy', 'x-content-type-options', 'x-frame-options', 'referrer-policy']) assert.ok(r.headers.get(k), k);
@@ -224,5 +234,5 @@ test('deleting a school removes everything it had', async () => {
   assert.equal((await A.boss('POST', '/api/school/delete', { password: 'nope' })).status, 403);
   assert.equal((await A.boss('POST', '/api/school/delete', { password: 'a-long-secret-1' })).status, 200);
   for (const t of ['items', 'files', 'teachers', 'classes', 'subjects', 'sessions']) assert.equal((await one(`SELECT COUNT(*) n FROM ${t} WHERE school=?`, sid)).n, 0);
-  assert.equal((await one('SELECT COUNT(*) n FROM chunks')).n, 0);
+  assert.equal((await one("SELECT COUNT(*) n FROM chunks WHERE file NOT IN (SELECT id FROM files WHERE school='demo')")).n, 0);
 });

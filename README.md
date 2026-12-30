@@ -2,6 +2,9 @@
 
 Bellbook is a shared school diary. It gives a school one shared place for homework, classwork, study material, worksheets, workbooks, projects, syllabus, events and notices, sorted by class and date.
 
+## Try it online
+Open https://bellbook.bellbook-diary.workers.dev/#demo and press **Open the demo diary**. It is a made-up school, so you need no code or account.
+
 ## Try it on a computer
 Install Node.js 20 or newer, then:
 
@@ -10,7 +13,7 @@ Install Node.js 20 or newer, then:
 
 Open http://localhost:3000. Verification codes are printed in the terminal instead of being emailed.
 
-    npm test        # 30 security and permission tests
+    npm test        # 31 security and permission tests
     npm run check   # looks for leaked keys and unsafe settings
 
 ## Put it online with Cloudflare

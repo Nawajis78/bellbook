@@ -36,6 +36,7 @@ window.demoApi = async (method, path, b = {}, file) => {
     case 'GET /api/site': return { contactEmail: '', operatorName: '' };
     case 'GET /api/me': return me();
     case 'POST /api/enter': role = b.role === 'staff' ? 'staff' : 'student'; name = null; return {};
+    case 'POST /api/demo': role = 'student'; name = null; return {};
     case 'POST /api/leave': role = name = null; return {};
     case 'POST /api/staff/name': name = b.teacher || null; return me();
     case 'POST /api/school/resend': return {};

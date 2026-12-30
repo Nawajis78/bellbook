@@ -92,7 +92,7 @@ function home() {
   const picker = h('div', { class: 'quick', role: 'group', 'aria-label': 'Example days' }, Object.keys(DAYS).map(d => h('button', { onclick: () => pick(d) }, d))); pick('Monday');
   const step = (t, x) => h('li', {}, h('h3', {}, t), h('p', {}, x));
   show(h('main', { class: 'home' }, me?.role ? h('div', { class: 'signed' }, h('p', {}, 'Signed in to ', h('b', {}, me.school), ` as ${AS()}.`), h('div', { class: 'row' }, h('button', { class: 'main', id: 'carry-on', onclick: () => go(start()) }, 'Continue'), h('button', { id: 'home-leave', onclick: leave }, 'Sign out'))) : null, h('div', { class: 'doors' },
-    h('section', { class: 'door student' }, h('p', { class: 'mark' }, 'Bellbook'), h('h1', {}, ['Missed ', 'a day? ', 'It\u2019s all ', 'in here.'].map(x => h('span', {}, x))), h('p', {}, 'Every class\u2019s homework, notes and school events, saved under the day they were given.'), h('button', { class: 'main', id: 'open-student', onclick: () => go('student') }, 'Open as a student'), art('bell', 'bell')),
+    h('section', { class: 'door student' }, h('p', { class: 'mark' }, 'Bellbook'), h('h1', {}, ['Missed ', 'a day? ', 'It\u2019s all ', 'in here.'].map(x => h('span', {}, x))), h('p', {}, 'Every class\u2019s homework, notes and school events, saved under the day they were given.'), h('button', { class: 'main', id: 'open-student', onclick: () => go('student') }, 'Open as a student'), h('button', { id: 'open-demo', onclick: () => go('demo') }, 'Try the demo'), art('bell', 'bell')),
     h('button', { class: 'door teacher', id: 'open-teacher', onclick: () => go('teacher') }, h('b', {}, 'Teacher'), h('span', {}, 'Post work for your classes.'), h('span', { class: 'go' }, 'Open as a teacher'), art('pencil')),
     h('button', { class: 'door school', id: 'open-school', onclick: () => go('school') }, h('b', {}, 'School'), h('span', {}, 'Register, or manage your diary.'), h('span', { class: 'go' }, 'Open as a school'), art('school'))),
   h('div', { class: 'below' },
@@ -109,6 +109,10 @@ function enter(role) {
   gate(staff ? 'teacher' : 'student', staff ? 'Teacher' : 'Student', staff ? 'Use the staff code and password from your school.' : 'Use the school code and password your school gave to everyone. You do not need an account.',
     swapNote(), submit([field(staff ? 'Staff code' : 'School code', h('input', { id: 'code', name: 'username', required: true, autocomplete: 'username', autocapitalize: 'characters', spellcheck: 'false', maxlength: 40, placeholder: staff ? 'T-NAME-XXXXXX' : 'S-NAME-XXXXXX' })), field(staff ? 'Staff password' : 'School password', pw('password', 'current-password')), staff && keepBox(12)],
       async (v, f) => { const c = v('code').trim().toUpperCase(); if (staff && c.startsWith('S-')) throw new Error('That is the student code. The staff code starts with T.'); if (!staff && c.startsWith('T-')) throw new Error('That is the staff code. Go back and choose Teacher.'); await api('POST', '/api/enter', { role, code: v('code'), password: v('password'), keep: !!f.querySelector('#keep')?.checked }); await inside(); }, 'Open the diary'), h('details', {}, h('summary', {}, 'Where do I get the code?'), h('p', {}, staff ? 'From your school office. A staff code starts with T. If yours starts with S, it is the student code.' : 'From your class teacher or the school office. A school code starts with S. Everyone in your school uses the same one.')));
+}
+function demo() {
+  gate('student', 'Try the demo', 'Look around a made-up school as a student. You need no code, password or account.', swapNote(), submit([h('p', { class: 'lead' }, 'Choose a class, then press any day to see the homework, notes and events a student would have missed. Nothing in it is real, and you cannot break anything.')],
+    async () => { await api('POST', '/api/demo'); await inside(); }, 'Open the demo diary'));
 }
 function school(mode, ticket, mail) {
   if (!mode) { const w = brief.get('waiting'); if (w && w.until > Date.now()) return school(w.mode, w.ticket, w.mail); mode = 'in'; }
@@ -412,6 +416,7 @@ async function route() {
   const p = location.hash.slice(1) || (me?.role ? 'diary' : 'home'), top = () => { scrollTo(0, 0); requestAnimationFrame(() => scrollTo(0, 0)); };
   document.title = 'Bellbook school diary'; const v = ++visit; inDiary = false;
   if (p === 'privacy' || p === 'terms') { legal(p); document.title = LEGAL[p][0] + ', Bellbook'; return top(); }
+  if (p === 'demo') { if (me?.school === 'Greenfield High (demo)') return go(start(), true); demo(); return top(); }
   if (me?.role && DOORS[p] === me.role) return go(start(), true);      // already in: this door opens straight away
   if (me?.role && p !== 'home' && !DOORS[p]) {
     const staff = me.role === 'staff', view = VIEWS.includes(p), menu = me.role !== 'student' && Object.hasOwn(ROOMS, p) && (!staff || p === 'post' || p === 'read');
