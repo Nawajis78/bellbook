@@ -10,7 +10,7 @@ Install Node.js 20 or newer, then:
 
 Open http://localhost:3000. Verification codes are printed in the terminal instead of being emailed.
 
-    npm test        # 26 security and permission tests
+    npm test        # 30 security and permission tests
     npm run check   # looks for leaked keys and unsafe settings
 
 ## Put it online with Cloudflare
@@ -23,8 +23,18 @@ Every push to GitHub then updates the site by itself. `npm run dev:cloudflare` r
 
 It can also run on any Node.js host with a libSQL database. The settings for that are listed in `.env.example`.
 
+## Looking after it
+- **Every push** runs all tests and a library check on GitHub (`.github/workflows/tests.yml`). `npm run smoke` checks the live site in a few seconds.
+- **A bad update:** in Cloudflare open bellbook, Deployments, and roll back to the version before. Then fix the code.
+- **Errors and logs:** Cloudflare, bellbook, Observability. Visitors never see the details.
+- **Costs:** the free plan stops at its daily limits instead of charging. The site has its own caps on emails, posts, uploads and storage.
+- **A leaked key:** delete the key in Brevo first, make a new one, then replace `BREVO_API_KEY` in Cloudflare.
+- **Copies:** a school can download its posts on the Account page. A full database restore has not been practised yet.
+
 ## Before real schools
 - Have an adult who will be responsible for the site, such as a parent or teacher, named in `OPERATOR_NAME`.
+- Send emails from your own web address (domain) with SPF, DKIM and DMARC set up, so codes do not land in spam.
+- In the USA, register a DMCA agent if people there will upload files.
 - Ask a lawyer to check the privacy policy and terms. Many countries have special rules on children's data, such as COPPA in the USA, GDPR in Europe and the DPDP Act in India. These pages are a careful draft, not legal advice.
 - Get written permission from the first school.
 - Decide how often to back up. Cloudflare can restore the database to an earlier moment for a limited time, but that is not a full backup.

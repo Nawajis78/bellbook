@@ -38,6 +38,7 @@ window.demoApi = async (method, path, b = {}, file) => {
     case 'POST /api/enter': role = b.role === 'staff' ? 'staff' : 'student'; name = null; return {};
     case 'POST /api/leave': role = name = null; return {};
     case 'POST /api/staff/name': name = b.teacher || null; return me();
+    case 'POST /api/school/resend': return {};
     case 'POST /api/school/register': case 'POST /api/school/forgot': return { ticket: 'x' };
     case 'POST /api/school/verify': case 'POST /api/school/login': case 'POST /api/school/reset': role = 'school'; name = null; return {};
     case 'POST /api/school/access': if (b.newCode) { const c = (b.who === 'staff' ? 'T' : 'S') + '-SAMPL-' + Math.random().toString(36).slice(2, 8).toUpperCase(); db[b.who === 'staff' ? 'staffCode' : 'studentCode'] = c; } return me();

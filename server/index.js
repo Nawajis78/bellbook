@@ -10,8 +10,8 @@ import { Refuse, headers, ip } from './security.js';
 import { answer } from './core.js';
 
 const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
-const PAGES = { '/': 'index.html', '/app.js': 'app.js', '/legal.js': 'legal.js', '/styles.css': 'styles.css' };   // only these files are ever served
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
+const PAGES = { '/': 'index.html', '/app.js': 'app.js', '/legal.js': 'legal.js', '/styles.css': 'styles.css', '/robots.txt': 'robots.txt', '/sitemap.xml': 'sitemap.xml', '/art/share.png': 'art/share.png', '/art/touch.png': 'art/touch.png' };   // only these files are ever served
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png', '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml' };
 
 function body(req, max) {
   return new Promise((ok, fail) => {
@@ -30,6 +30,8 @@ async function handle(req, res) {
     const file = Object.hasOwn(PAGES, path) ? PAGES[path] : /^\/(fonts\/[a-z0-9-]+\.woff2|art\/[a-z]+\.svg)$/.test(path) && path.slice(1);
     const data = req.method === 'GET' && file && await readFile(join(PUBLIC, file)).catch(() => null);
     if (data) return send(200, { 'Content-Type': MIME[extname(file)], 'Cache-Control': file.startsWith('fonts') ? 'public, max-age=31536000, immutable' : 'no-cache' }, data);
+
+    if (!path.startsWith('/api/') && path !== '/healthz') return send(404, { 'Content-Type': MIME['.html'] }, req.method === 'GET' ? await readFile(join(PUBLIC, '404.html')) : '');
 
     const out = await answer({ method: req.method, url: req.url, headers: req.headers, ip: ip(req), site: config.siteUrl || `http://${req.headers.host}`, body: max => body(req, max) });
     res.writeHead(out.status, out.headers);

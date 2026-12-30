@@ -130,6 +130,21 @@ test('email codes: five tries only, and registration does not reveal who has an 
   assert.equal((await x('POST', '/api/school/verify', { ticket: r.json.ticket, code: good })).status, 400);
   const again = await browser()('POST', '/api/school/register', { name: 'Fake', email: A.email, password: 'a-long-secret-1', agree: true }); assert.equal(again.status, 200); assert.deepEqual(Object.keys(again.json), ['ticket']);
 });
+test('a new code can be asked for after two minutes, and the old one stops working', async () => {
+  const x = browser(), last = () => outbox.at(-1).text.match(/\d{6}/)[0], again = t => x('POST', '/api/school/resend', { ticket: t });
+  const r = (await x('POST', '/api/school/register', { name: 'Later School', email: 'later@school.example', password: 'a-long-secret-1', agree: true })).json, old = last(), sent = outbox.length;
+  const early = await again(r.ticket); assert.equal(early.status, 429); assert.match(early.json.error, /2 minutes/); assert.equal(outbox.length, sent, 'nothing sent early');
+  const known = (await browser()('POST', '/api/school/register', { name: 'Copycat', email: A.email, password: 'a-long-secret-1', agree: true })).json; assert.equal((await again(known.ticket)).status, 429, 'same answer for an email that already has a school');
+  assert.equal((await again('nope')).status, 400); assert.equal((await again({ a: 1 })).status, 400);
+  if (!run) return;                                          // moving the clock forward needs the database
+  const later = () => run('UPDATE hits SET expires=1 WHERE expires<?', Date.now() + 121e3); await later();
+  await x('POST', '/api/school/verify', { ticket: r.ticket, code: old === '000000' ? '111111' : '000000' }); const n = outbox.length;
+  assert.equal((await again(r.ticket)).status, 200); assert.equal(outbox.length, n + 1); const fresh = last();
+  assert.equal((await again(r.ticket)).status, 429, 'two more minutes each time');
+  if (fresh !== old) assert.equal((await x('POST', '/api/school/verify', { ticket: r.ticket, code: old })).status, 400, 'old code is dead');
+  await later(); const m = outbox.length; assert.equal((await again(known.ticket)).status, 200); assert.equal(outbox.length, m, 'no email, but the same answer');
+  assert.equal((await x('POST', '/api/school/verify', { ticket: r.ticket, code: fresh })).status, 200); assert.equal((await x('POST', '/api/school/delete', { password: 'a-long-secret-1' })).status, 200);
+});
 test('forgotten password works and signs out the old session', async () => {
   const x = browser(), r = await x('POST', '/api/school/forgot', { email: B.email }), code = outbox.at(-1).text.match(/\d{6}/)[0];
   assert.equal((await x('POST', '/api/school/reset', { ticket: r.json.ticket, code, password: 'brand-new-secret' })).status, 200);
@@ -166,6 +181,21 @@ test('two schools can never have the same code, even after many resets', async (
   for (const x of [twin, C]) assert.equal((await x.boss('POST', '/api/school/delete', { password: 'a-long-secret-1' })).status, 200);
 });
 test('students and teachers cannot share one password', async () => assert.equal((await A.boss('POST', '/api/school/access', { who: 'staff', password: 'student-pass' })).status, 400));
+test('a school can download its own posts, and nobody else can', async () => {
+  await A.boss('POST', '/api/items', { class: '', type: 'notice', title: '=HYPERLINK("http://evil")', details: 'Say "hi", then\nleave', day: '2027-01-09' });
+  const r = await A.boss('GET', '/api/school/export'); assert.equal(r.status, 200); assert.match(r.headers.get('content-disposition'), /^attachment.*\.csv/); const t = r.buf.toString();
+  assert.ok(t.includes('"Read page 4"')); assert.ok(t.includes(`"'=HYPERLINK(""http://evil"")"`), 'formulas are switched off'); assert.ok(t.includes('"Say ""hi"", then\nleave"')); assert.ok(t.includes('Whole school'));
+  assert.equal((await A.teacher('GET', '/api/school/export')).status, 403); assert.equal((await A.student('GET', '/api/school/export')).status, 403); assert.equal((await browser()('GET', '/api/school/export')).status, 401); assert.ok(!(await B.boss('GET', '/api/school/export')).buf.toString().includes('Read page 4'));
+});
+test('removing a post removes its files too', async () => {
+  const f = (await A.teacher('POST', '/api/files?name=a.pdf', L('%PDF-1.4'))).json.id, i = (await A.teacher('POST', '/api/items', { ...A.post, title: 'Short life', files: [f] })).json.id; assert.equal((await one('SELECT COUNT(*) n FROM chunks WHERE file=?', f)).n, 1);
+  await A.teacher('DELETE', '/api/items/' + i); assert.equal((await one('SELECT COUNT(*) n FROM chunks WHERE file=?', f)).n, 0); assert.equal((await one('SELECT COUNT(*) n FROM files WHERE id=?', f)).n, 0); assert.equal((await A.student('GET', '/api/files/' + f)).status, 404);
+});
+test('the front page can be found and shared, and a wrong address gets a real page', async () => {
+  for (const [p, t] of [['/robots.txt', /Disallow: \/api\//], ['/sitemap.xml', /<urlset/], ['/', /og:image/]]) { const r = await browser()('GET', p); assert.equal(r.status, 200, p); assert.match(r.buf.toString(), t); }
+  for (const p of ['/art/share.png', '/art/touch.png']) assert.equal((await browser()('GET', p)).buf.subarray(1, 4).toString(), 'PNG');
+  const r = await browser()('GET', '/no-such-page'); assert.equal(r.status, 404); assert.match(r.buf.toString(), /not in the diary/); assert.ok(r.headers.get('content-security-policy'));
+});
 test('the usual tricks hackers try on a new app do not work', async () => {
   const x = browser(), evil = { role: 'school', admin: true, isAdmin: true, school: B.me.id, id: 'a'.repeat(24) };
   for (const p of ['/admin', '/api/admin', '/api/users', '/.git/config', '/.env', '/wp-admin', '/api/school', '/server/routes.js', '/api/items/../school/access']) assert.equal((await x('GET', p)).status, 404, p);

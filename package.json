@@ -14,7 +14,8 @@
     "check": "node scripts/check.js",
     "test:cloudflare": "TARGET=cloudflare node --test test/site.test.js",
     "dev:cloudflare": "wrangler dev --var NODE_ENV:development",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "smoke": "node scripts/smoke.js"
   },
   "dependencies": {
     "@libsql/client": "^0.18.0"

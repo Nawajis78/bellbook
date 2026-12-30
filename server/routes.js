@@ -150,6 +150,7 @@ export const routes = {
       await run('INSERT INTO pending(id,kind,name,email,pass,code,expires) VALUES(?,?,?,?,?,?,?)', pid, 'new', name, mail, pass, sha(pid + code), Date.now() + 15 * 6e4);
       await send(mail, `${code} is your school diary code`, `Your verification code is ${code}. It works for 15 minutes.\n\nIf you did not ask for this, ignore this email.`);
     }
+    await hit(`again:${pid}`, 1, 2);
     return { ticket: pid };
   },
   async 'POST /api/school/verify'({ b, ip }) {
@@ -179,7 +180,20 @@ export const routes = {
       await run('INSERT INTO pending(id,kind,email,code,expires) VALUES(?,?,?,?,?)', pid, 'reset', mail, sha(pid + code), Date.now() + 15 * 6e4);
       await send(mail, `${code} is your password reset code`, `Use ${code} to choose a new password. It works for 15 minutes.\n\nIf you did not ask for this, ignore this email.`);
     }
+    await hit(`again:${pid}`, 1, 2);
     return { ticket: pid };
+  },
+  async 'POST /api/school/resend'({ b, ip }) {                // a new code, two minutes after the last one at the earliest
+    const pid = typeof b.ticket === 'string' && /^[a-f0-9]{24}$/.test(b.ticket) ? b.ticket : no('Please start again.');
+    await hit(`resend:${ip}`, 20, 60); await hit(`again:${pid}`, 1, 2, 'Please wait 2 minutes before asking for another code.'); await hit(`resends:${pid}`, 3, 60, 'We have already sent several codes. Please wait an hour.');
+    const p = await one('SELECT * FROM pending WHERE id=? AND expires>?', pid, Date.now());
+    if (p) {                                                   // no row: same answer on screen, so nobody can test who has an account
+      await hit(`mail:${p.email}`, 4, 60, 'We have already sent several emails to that address. Please wait an hour.');
+      const code = sixDigits();
+      await run('UPDATE pending SET code=?,tries=0,expires=? WHERE id=?', sha(pid + code), Date.now() + 15 * 6e4, pid);
+      await send(p.email, p.kind === 'new' ? `${code} is your school diary code` : `${code} is your password reset code`, `Your new code is ${code}. It works for 15 minutes. The code before it no longer works.\n\nIf you did not ask for this, ignore this email.`);
+    }
+    return {};
   },
   async 'POST /api/school/reset'({ b, ip }) {
     await hit(`verify:${ip}`, 30, 15);
@@ -235,6 +249,14 @@ export const routes = {
       await run('INSERT INTO teachers(id,school,name,classes,subjects) VALUES(?,?,?,?,?)', id(), s.school, name, c, j);
     }
     return profile(s);
+  },
+  async 'GET /api/school/export'({ s, ip }) {                 // opens in Excel or Google Sheets. A leading ' stops text from being run as a formula.
+    need(s, 'school'); await hit(`export:${s.school}`, 20, 60);
+    const rows = await all(`SELECT i.day,i.due,i.type,c.name AS class,u.name AS subject,i.title,i.details,i.link,i.teacher_name AS by,(SELECT GROUP_CONCAT(name,'; ') FROM files WHERE item=i.id) AS files
+      FROM items i LEFT JOIN classes c ON c.id=i.class LEFT JOIN subjects u ON u.id=i.subject WHERE i.school=? ORDER BY i.day,i.created`, s.school);
+    const cell = v => { v = String(v ?? ''); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return '"' + v.replaceAll('"', '""') + '"'; };
+    const text = '\ufeff' + [['Date', 'Due', 'Type', 'Class', 'Subject', 'Title', 'Details', 'Link', 'Posted by', 'Files'], ...rows.map(r => [r.day, r.due, r.type, r.class ?? 'Whole school', r.subject, r.title, r.details, r.link, r.by, r.files])].map(r => r.map(cell).join(',')).join('\r\n') + '\r\n', data = Buffer.from(text);
+    return { file: { show: false, name: `bellbook-${new Date().toISOString().slice(0, 10)}.csv`, mime: 'text/csv; charset=utf-8', size: data.length, parts: 1, part: async () => data } };
   },
   async 'POST /api/school/delete'({ b, s, ip }) {
     need(s, 'school'); await hit(`del:${ip}`, 5, 15);
