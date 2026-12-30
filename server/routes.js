@@ -50,9 +50,15 @@ const mine = async (table, rowId, s) => {                    // a row of another
   return r;
 };
 
-async function newCode(name, tag) {
+// Every code ever given out is remembered (scrambled), so no two schools can ever have the same one: not at the same
+// time, not after a reset, and not after a school is deleted. The database itself decides, so two requests at once cannot clash.
+export async function newCode(name, tag, random = letters) {
   const word = name.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 10) || 'SCHOOL';
-  return `${tag}-${word}-${letters(6)}`;
+  for (let i = 0; i < 50; i++) {
+    const code = `${tag}-${word}-${random(6)}`;
+    if (await one('INSERT INTO used_codes VALUES(?) ON CONFLICT DO NOTHING RETURNING k', sha(code))) return code;
+  }
+  throw new Error('No free code found');
 }
 
 async function profile(s) {
@@ -63,7 +69,7 @@ async function profile(s) {
     subjects: await all('SELECT id,name FROM subjects WHERE school=? ORDER BY pos,name', s.school),
   };
   if (s.role !== 'student') {
-    out.teachers = (await all('SELECT * FROM teachers WHERE school=? ORDER BY name', s.school)).map(t => ({ id: t.id, name: t.name, locked: !!t.pin, classes: JSON.parse(t.classes), subjects: JSON.parse(t.subjects) }));
+    out.teachers = (await all('SELECT * FROM teachers WHERE school=? ORDER BY name', s.school)).map(t => ({ id: t.id, name: t.name, classes: JSON.parse(t.classes), subjects: JSON.parse(t.subjects) }));
     out.me = s.teacher || null;
   }
   if (s.role === 'school') Object.assign(out, { email: school.email, studentCode: school.student_code, staffCode: school.staff_code, studentReady: !!school.student_pass, staffReady: !!school.staff_pass });
@@ -120,15 +126,9 @@ export const routes = {
     return start(school.id, col, b.keep);
   },
   async 'POST /api/leave'({ s }) { if (s) await run('DELETE FROM sessions WHERE id=?', s.id); return { cookie: ['', 0] }; },
-  async 'POST /api/staff/name'({ b, s, ip }) {
+  async 'POST /api/staff/name'({ b, s }) {
     need(s, 'staff');
     const who = b.teacher ? await mine('teachers', b.teacher, s) : null, t = who?.id || null;
-    if (who?.pin) {
-      const a = `pin:${ip}:${t}`, c = `pin:${t}`;
-      await hit(a, 5, 15, 'Too many wrong PINs. Wait 15 minutes, or ask the school for a new PIN.'); await hit(c, 40, 15);
-      if (!await matches(b.pin ?? '', who.pin)) throw new Refuse(403, 'That PIN is wrong.');
-      await forgive(a); await forgive(c);
-    }
     await run('UPDATE sessions SET teacher=? WHERE id=?', t, s.id);
     return profile({ ...s, teacher: t });
   },
@@ -220,11 +220,6 @@ export const routes = {
       const t = await mine('teachers', b.remove, s);
       await batch([['DELETE FROM teachers WHERE id=? AND school=?', t.id, s.school], ['DELETE FROM sessions WHERE teacher=? AND school=?', t.id, s.school]]);
       return profile(s);
-    }
-    if (b.pinFor) {                                             // shown to the school once; only a scrambled copy is kept
-      const t = await mine('teachers', b.pinFor, s), pin = b.off === true ? null : sixDigits();
-      await batch([['UPDATE teachers SET pin=? WHERE id=? AND school=?', pin && await hash(pin), t.id, s.school], ['UPDATE sessions SET teacher=NULL WHERE teacher=? AND school=?', t.id, s.school]]);
-      return { ...await profile(s), newPin: pin && { id: t.id, pin } };
     }
     const name = text(b.name, "Teacher's name", 2, 60);
     const pick = async (list, table) => { const ok = new Set((await all(`SELECT id FROM ${table} WHERE school=?`, s.school)).map(r => r.id)); return JSON.stringify((Array.isArray(list) ? list : []).filter(x => ok.has(x))); };

@@ -1,4 +1,5 @@
 // The diary talks to whichever database is plugged in: a file or hosted database (index.js), or Cloudflare storage (worker.js).
+import { sha } from './sha.js';
 let db;
 export const use = driver => { db = driver; };
 
@@ -23,10 +24,13 @@ export async function setup() {
   CREATE TABLE IF NOT EXISTS files(id TEXT PRIMARY KEY, school TEXT, item TEXT, session TEXT, name TEXT, mime TEXT, size INTEGER, created INTEGER);
   CREATE INDEX IF NOT EXISTS files_item ON files(item);
   CREATE TABLE IF NOT EXISTS chunks(file TEXT, n INTEGER, data BLOB, PRIMARY KEY(file,n));
+  CREATE TABLE IF NOT EXISTS used_codes(k TEXT PRIMARY KEY);
   CREATE TABLE IF NOT EXISTS hits(k TEXT PRIMARY KEY, n INTEGER, expires INTEGER);`);
-  // Added later: important announcements, and a private PIN for each teacher.
-  for (const [table, col] of [['items', 'pin'], ['teachers', 'pin']])
+  // Added later: important announcements.
+  for (const [table, col] of [['items', 'pin']])
     if (!(await all(`PRAGMA table_info(${table})`)).some(c => c.name === col)) await run(`ALTER TABLE ${table} ADD COLUMN ${col} TEXT`);
+  // Codes given out before this list existed.
+  for (const s of await all('SELECT student_code a, staff_code b FROM schools')) for (const c of [s.a, s.b]) if (c) await run('INSERT OR IGNORE INTO used_codes VALUES(?)', sha(c));
 }
 
 export async function sweep() {

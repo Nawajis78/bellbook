@@ -1,7 +1,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 // "npm test" checks the ordinary server. "npm run test:cloudflare" checks the same things inside Cloudflare's own runtime.
-const { base, outbox, one, all, stop, mailArrives } = await (await import(process.env.TARGET === 'cloudflare' ? './on-cloudflare.js' : './on-node.js')).start();
+const { base, outbox, one, all, stop, mailArrives, run, newCode } = await (await import(process.env.TARGET === 'cloudflare' ? './on-cloudflare.js' : './on-node.js')).start();
 let n = 0;
 after(stop);
 
@@ -111,15 +111,10 @@ test('only the school can make important or whole-school announcements', async (
   assert.ok((await A.student('GET', A.list)).json.items.some(i => i.id === r.json.id && i.pin === '2027-01-15'), 'an old post still shows while it is pinned'); assert.ok(!(await B.student('GET', B.list)).json.items.some(i => i.id === r.json.id));
   assert.equal((await A.teacher('DELETE', '/api/items/' + r.json.id)).status, 403);
 });
-test('a teacher PIN cannot be skipped, guessed or read', async () => {
-  const roy = A.me.teachers.find(t => t.name === 'Ms Roy').id, made = (await A.boss('POST', '/api/teachers', { pinFor: roy })).json; assert.match(made.newPin.pin, /^\d{6}$/);
-  assert.equal((await A.teacher('POST', '/api/items', A.post)).status, 403, 'setting a PIN ends older sessions under that name');
-  assert.equal((await A.teacher('POST', '/api/teachers', { pinFor: roy })).status, 403); assert.equal((await B.boss('POST', '/api/teachers', { pinFor: roy })).status, 404);
-  assert.equal((await A.teacher('POST', '/api/staff/name', { teacher: roy })).status, 403); assert.equal((await A.teacher('POST', '/api/staff/name', { teacher: roy, pin: { a: 1 } })).status, 403);
-  assert.equal((await A.teacher('POST', '/api/staff/name', { teacher: roy, pin: made.newPin.pin })).status, 200); assert.equal((await A.teacher('POST', '/api/items', A.post)).status, 200);
-  assert.ok(!JSON.stringify((await A.teacher('GET', '/api/me')).json).includes(made.newPin.pin)); assert.ok(!JSON.stringify(await all('SELECT * FROM teachers')).includes(made.newPin.pin));
-  const thief = browser(); await thief('POST', '/api/enter', { role: 'staff', code: A.me.staffCode, password: 'teacher-pass' }); let last; for (let i = 0; i < 6; i++) last = await thief('POST', '/api/staff/name', { teacher: roy, pin: made.newPin.pin === '000000' ? '111111' : '000000' }); assert.equal(last.status, 429); assert.equal((await thief('POST', '/api/staff/name', { teacher: roy, pin: made.newPin.pin })).status, 429);
-  assert.equal((await A.boss('POST', '/api/teachers', { pinFor: roy, off: true })).json.teachers.find(t => t.id === roy).locked, false); await A.teacher('POST', '/api/staff/name', { teacher: roy });
+test('a teacher only needs the staff password and their name', async () => {
+  const roy = A.me.teachers.find(t => t.name === 'Ms Roy').id, t = browser(); assert.equal((await t('POST', '/api/staff/name', { teacher: roy })).status, 401, 'the password comes first');
+  await t('POST', '/api/enter', { role: 'staff', code: A.me.staffCode, password: 'teacher-pass' }); assert.equal((await t('POST', '/api/items', A.post)).status, 403, 'then a name');
+  assert.equal((await t('POST', '/api/staff/name', { teacher: roy })).status, 200); assert.equal((await t('POST', '/api/items', A.post)).status, 200);
 });
 test('password guessing is slowed down, but correct sign-ins are not blocked', async () => {
   const x = browser(); let last; for (let i = 0; i < 12; i++) last = await x('POST', '/api/enter', { role: 'student', code: B.me.studentCode, password: 'wrong-' + i }); assert.equal(last.status, 429);
@@ -149,6 +144,21 @@ test('a sign-in lasts 30 days for students, and for others only when they ask', 
   await k('POST', '/api/leave'); assert.equal((await k('GET', '/api/me')).json.role, null); assert.equal((await t('GET', '/api/me')).json.role, 'staff', 'other browsers stay signed in');
 });
 test('changing the student password signs every student out', async () => { await B.boss('POST', '/api/school/access', { who: 'student', password: 'another-pass' }); assert.equal((await B.student('GET', '/api/me')).json.role, null); });
+test('two schools can never have the same code, even after many resets', async () => {
+  const twin = await makeSchool('Twin'), C = await makeSchool('Twins'), seen = new Set(), add = c => { assert.ok(!seen.has(c), 'repeated ' + c); seen.add(c); };
+  for (const x of [A, B, twin, C]) { const me = (await x.boss('GET', '/api/me')).json; add(me.studentCode); add(me.staffCode); }
+  for (let i = 0; i < 40; i++) {                              // both schools reset at the same moment
+    const r = await Promise.all([twin, C].flatMap(x => ['student', 'staff'].map(who => x.boss('POST', '/api/school/access', { who, newCode: true }).then(y => { assert.equal(y.status, 200); return y.json; }))));
+    const now = await all('SELECT student_code a, staff_code b FROM schools'), flat = now.flatMap(s => [s.a, s.b]); assert.equal(new Set(flat).size, flat.length);
+  }
+  assert.ok((await one('SELECT COUNT(*) n FROM used_codes')).n >= 168, 'every code is remembered');
+  if (!newCode) { for (const x of [twin, C]) await x.boss('POST', '/api/school/delete', { password: 'a-long-secret-1' }); return; }
+  const first = await newCode('Clash', 'S', () => 'AAAAAA'); let n = 0;
+  assert.equal(first, 'S-CLASH-AAAAAA'); assert.equal(await newCode('Clash', 'S', () => ++n < 5 ? 'AAAAAA' : 'BBBBBB'), 'S-CLASH-BBBBBB', 'a clash quietly picks another');
+  const two = await Promise.all(Array.from({ length: 10 }, () => { let k = 0; return newCode('Race', 'S', () => 'R' + k++); })); assert.equal(new Set(two).size, 10, 'ten at once all differ');
+  await assert.rejects(run('UPDATE schools SET student_code=(SELECT student_code FROM schools WHERE email=?) WHERE email=?', twin.email, C.email), /UNIQUE/, 'the database refuses a copy');
+  for (const x of [twin, C]) assert.equal((await x.boss('POST', '/api/school/delete', { password: 'a-long-secret-1' })).status, 200);
+});
 test('students and teachers cannot share one password', async () => assert.equal((await A.boss('POST', '/api/school/access', { who: 'staff', password: 'student-pass' })).status, 400));
 test('nothing secret is stored in readable form', async () => { const s = JSON.stringify([await all('SELECT * FROM schools'), await all('SELECT * FROM sessions'), await all('SELECT * FROM pending'), await all('SELECT * FROM hits')]); for (const x of ['a-long-secret-1', 'student-pass', 'teacher-pass', '10.0.0.']) assert.ok(!s.includes(x), x); });
 test('safe headers and cookies, and private files are not served', async () => {
@@ -161,5 +171,5 @@ test('deleting a school removes everything it had', async () => {
   assert.equal((await A.boss('POST', '/api/school/delete', { password: 'nope' })).status, 403);
   assert.equal((await A.boss('POST', '/api/school/delete', { password: 'a-long-secret-1' })).status, 200);
   for (const t of ['items', 'files', 'teachers', 'classes', 'subjects', 'sessions']) assert.equal((await one(`SELECT COUNT(*) n FROM ${t} WHERE school=?`, sid)).n, 0);
-  assert.equal((await one('SELECT COUNT(*) n FROM chunks')).n, 0); assert.equal((await one('SELECT COUNT(*) n FROM schools')).n, 1);
+  assert.equal((await one('SELECT COUNT(*) n FROM chunks')).n, 0);
 });

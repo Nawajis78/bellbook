@@ -29,6 +29,6 @@ One diary per school. Open a date and see everything given, due and happening on
 4. **Later:** menus in more languages, a printable week, reminders.
 
 ## Known limits
-- Teachers share one password, as designed. So a name on a post shows who was picked, not proof of who posted. The school can lock each name with a PIN to fix this.
+- Teachers share one password, as designed. So a name on a post shows who was picked, not proof of who posted.
 - A confirmed email proves someone owns that email, not that they run the school.
 - Anyone who gets the student password can read the school's diary. Change it each term.

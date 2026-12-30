@@ -1,6 +1,7 @@
-import { scrypt, randomBytes, randomInt, timingSafeEqual, createHash } from 'node:crypto';
+import { scrypt, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { config } from './config.js';
+import { sha } from './sha.js';
 import { one, run } from './db.js';
 const kdf = promisify(scrypt);
 
@@ -21,7 +22,7 @@ export async function matches(password, stored) {           // a missing account
 
 /* ---------- random values ---------- */
 export const id = () => randomBytes(12).toString('hex');
-export const sha = s => createHash('sha256').update(s).digest('hex');
+export { sha };
 export const sixDigits = () => String(randomInt(0, 1e6)).padStart(6, '0');
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';           // no 0/O or 1/I/L, so codes are easy to copy from a board
 export const letters = n => Array.from({ length: n }, () => LETTERS[randomInt(LETTERS.length)]).join('');

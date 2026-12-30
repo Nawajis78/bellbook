@@ -26,7 +26,8 @@
 Also set a spending limit in your hosting, database and email accounts, because code cannot do that for you.
 
 ## Extra protection
-- **Teacher PINs:** a school can lock each teacher's name with a 6-digit PIN, stored scrambled, with 5 wrong tries allowed in 15 minutes.
+- **Codes are never reused:** every code ever given out is remembered in scrambled form, so two schools can never have the same one, even after a reset.
+- **Teacher names are not proof:** all teachers share the staff password and pick their name, so anyone with that password can post, edit or remove under any name.
 - **Announcements:** only a signed-in school can post to every class or mark something as important. The server checks this, not just the page.
 
-No website can promise that it will never be broken into. Keep libraries updated, use PINs, change shared passwords each term, and have someone experienced review the site before real schools rely on it.
+No website can promise that it will never be broken into. Keep libraries updated, change the shared passwords each term, and have someone experienced review the site before real schools rely on it.

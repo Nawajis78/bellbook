@@ -52,6 +52,6 @@ window.demoApi = async (method, path, b = {}, file) => {
   throw new Error('This is not part of the preview.');
 };
 // Fill the sign-in boxes, so nobody types a real password into the preview.
-new MutationObserver(() => { for (const [q, v] of [['#code[autocapitalize]', 'SAMPLE'], ['#code[inputmode]', '123456'], ['#email', 'office@school.example'], ['#password', 'sample-password'], ['#mypin', '482913']]) { const e = document.querySelector(q); if (e && !e.value) e.value = v; } }).observe(document.getElementById('app'), { childList: true, subtree: true });
+new MutationObserver(() => { for (const [q, v] of [['#code[autocapitalize]', 'SAMPLE'], ['#code[inputmode]', '123456'], ['#email', 'office@school.example'], ['#password', 'sample-password']]) { const e = document.querySelector(q); if (e && !e.value) e.value = v; } }).observe(document.getElementById('app'), { childList: true, subtree: true });
 const note = document.createElement('p'); note.className = 'demo'; note.textContent = 'Preview with made-up data. The sign-in boxes are already filled, so just press the button. Changes vanish on reload.'; document.body.prepend(note);
 }
