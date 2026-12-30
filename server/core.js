@@ -1,6 +1,6 @@
 // What happens to every request, whichever server it arrives through.
 import { config } from './config.js';
-import { one } from './db.js';
+import { one, run } from './db.js';
 import { Refuse, headers, sameSite, readCookie, makeCookie, sha, sameVisitor } from './security.js';
 import { routes } from './routes.js';
 
@@ -44,6 +44,7 @@ export async function answer(req) {
     const out = await route({ b, raw, q: url.searchParams, s, ip: who, param: m?.[2] });
     const more = { 'Cache-Control': 'no-store' };
     if (out.file) return { ...reply(200, out.file.mime, null, { ...more, 'Content-Security-Policy': "default-src 'none'; sandbox", 'Cache-Control': out.file.show ? 'private, max-age=600' : 'no-store', Vary: 'Cookie', 'Content-Disposition': `${out.file.show ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(out.file.name)}`, 'Content-Length': String(out.file.size) }), parts: out.file.parts, part: out.file.part };
+    if (out.cookie && s) await run('DELETE FROM sessions WHERE id=?', s.id);   // a new sign-in replaces the old one
     if (out.cookie) { more['Set-Cookie'] = makeCookie(...out.cookie); delete out.cookie; }
     return reply(200, 'application/json; charset=utf-8', JSON.stringify(out), more);
   } catch (e) {

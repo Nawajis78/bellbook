@@ -4,7 +4,7 @@ const TYPES = { homework: 'Homework', classwork: 'Classwork', material: 'Study m
 const ONE = { homework: 'Homework', classwork: 'Classwork', material: 'Study material', worksheet: 'Worksheet', workbook: 'Workbook', project: 'Project', syllabus: 'Syllabus', event: 'Event', notice: 'Notice' };
 const HAS_DUE = ['homework', 'worksheet', 'workbook', 'project'];
 const app = document.getElementById('app'), toastBox = document.getElementById('toast');
-let me = null, items = [], cls = null, tab = 'day', pickDay = iso(new Date()), editing = null, site = {}, room = null, since = 0, form = null, loaded = 0, lo = '', hi = '', uploading = 0, visit = 0;
+let me = null, items = [], cls = null, tab = 'day', pickDay = iso(new Date()), editing = null, site = {}, room = null, since = 0, form = null, loaded = 0, lo = '', hi = '', uploading = 0, visit = 0, inDiary = false, day0 = iso(new Date());
 
 /* ---------- small helpers ---------- */
 // Every page is built with h(). Text always goes in as text, never as HTML, which is what stops XSS.
@@ -24,6 +24,8 @@ const at = s => new Date(s + 'T12:00:00'), plus = (s, n) => { const d = at(s); d
 const nice = (s, o = { weekday: 'short', day: 'numeric', month: 'short' }) => at(s).toLocaleDateString(undefined, o);
 const today = () => iso(new Date());
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('bellbook:' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('bellbook:' + k, JSON.stringify(v)); } catch {} } };
+// Kept only in this tab, and gone when it closes: half-written posts and a registration that is waiting for its code.
+const memo = {}, brief = { get(k) { try { return JSON.parse(sessionStorage.getItem('bellbook:' + k)); } catch { return memo[k] ?? null; } }, set(k, v) { memo[k] = v; try { v == null ? sessionStorage.removeItem('bellbook:' + k) : sessionStorage.setItem('bellbook:' + k, JSON.stringify(v)); } catch {} } };
 const nameOf = (list, x) => me[list].find(i => i.id === x)?.name;
 // Each subject keeps one colour everywhere, like covering a notebook. Whole-school posts use dark paper.
 const paint = id => { const n = me.subjects.findIndex(x => x.id === id); return n < 0 ? 'c-all' : 'c' + n % 8; };
@@ -48,12 +50,13 @@ async function realApi(method, path, data, file) {
   let r;
   try {
     r = await fetch(path, { method, credentials: 'same-origin', headers: { 'X-Requested-With': 'bellbook', ...(method !== 'GET' && { 'Content-Type': file ? 'application/octet-stream' : 'application/json' }) }, body: file || (method === 'GET' ? undefined : JSON.stringify(data || {})) });
-  } catch { throw new Error('No internet connection. Please check and try again.'); }
+  } catch { throw Object.assign(new Error('No internet connection. Please check and try again.'), { offline: true }); }
   const out = await r.json().catch(() => ({}));
-  if (!r.ok) { if (r.status === 401 && me?.role) { me = null; go('home'); } throw new Error(out.error || 'Something went wrong. Please try again.'); }
+  if (!r.ok) { if (r.status === 401 && me?.role && !/\/(enter|login)$/.test(path)) { me = null; closeAll(); go('home', true); out.error = 'You were signed out. Please sign in again.'; toast(out.error); } throw Object.assign(new Error(out.error || 'Something went wrong. Please try again.'), { status: r.status }); }
   return out;
 }
 const api = window.demoApi || realApi;
+const closeAll = () => { for (const d of document.querySelectorAll('dialog[open]')) d.close(); };
 
 const field = (label, input, hint) => h('label', { for: input.id || input.querySelector?.('input')?.id }, label, hint && h('small', {}, hint), input);
 function pw(id, auto) {
@@ -76,6 +79,11 @@ const go = (page, quiet) => { if (location.hash.slice(1) === page) return route(
 const DATES = { min: '2020-01-01', max: '2099-12-31' };
 const safely = fn => async (...a) => { try { await fn(...a); } catch (x) { toast(x.message); } };
 
+// Who is signed in on this browser, and how to stop. Without this, a signed-in browser would have no way back to the other doors.
+const leave = safely(async () => { await api('POST', '/api/leave'); toastBox.className = ''; closeAll(); brief.set('draft', null); me = null; go('home', true); });
+const AS = () => me.role === 'student' ? 'a student' : me.role === 'school' ? 'the school' : me.teachers.find(t => t.id === me.me)?.name || 'a teacher';
+const DOORS = { student: 'student', teacher: 'staff', school: 'school' };
+const swapNote = () => me?.role ? h('p', { class: 'swap' }, `This browser is signed in to ${me.school} as ${AS()}. Signing in here will replace that.`) : null;
 function home() {
   // The example on the front page works: pick a day and its sheets change.
   const example = (c, subject, t, x) => h('div', { class: 'sheet ' + c }, h('p', { class: 'subj' }, subject), h('div', {}, h('div', { class: 'entry' }, h('div', {}, h('b', {}, t), h('p', { class: 'meta' }, x)))));
@@ -83,7 +91,7 @@ function home() {
   const box = h('div', { class: 'sample', 'aria-live': 'polite' }), pick = d => { box.replaceChildren(...DAYS[d].map(x => example(...x))); if (picker.isConnected) box.classList.remove('turn'), void box.offsetWidth, box.classList.add('turn'); for (const b of picker.children) b.setAttribute('aria-pressed', String(b.textContent === d)); };
   const picker = h('div', { class: 'quick', role: 'group', 'aria-label': 'Example days' }, Object.keys(DAYS).map(d => h('button', { onclick: () => pick(d) }, d))); pick('Monday');
   const step = (t, x) => h('li', {}, h('h3', {}, t), h('p', {}, x));
-  show(h('main', { class: 'home' }, h('div', { class: 'doors' },
+  show(h('main', { class: 'home' }, me?.role ? h('div', { class: 'signed' }, h('p', {}, 'Signed in to ', h('b', {}, me.school), ` as ${AS()}.`), h('div', { class: 'row' }, h('button', { class: 'main', id: 'carry-on', onclick: () => go(start()) }, 'Continue'), h('button', { id: 'home-leave', onclick: leave }, 'Sign out'))) : null, h('div', { class: 'doors' },
     h('section', { class: 'door student' }, h('p', { class: 'mark' }, 'Bellbook'), h('h1', {}, ['Missed ', 'a day? ', 'It\u2019s all ', 'in here.'].map(x => h('span', {}, x))), h('p', {}, 'Every class\u2019s homework, notes and school events, saved under the day they were given.'), h('button', { class: 'main', id: 'open-student', onclick: () => go('student') }, 'Open as a student'), art('bell', 'bell')),
     h('button', { class: 'door teacher', id: 'open-teacher', onclick: () => go('teacher') }, h('b', {}, 'Teacher'), h('span', {}, 'Post work for your classes.'), h('span', { class: 'go' }, 'Open as a teacher'), art('pencil')),
     h('button', { class: 'door school', id: 'open-school', onclick: () => go('school') }, h('b', {}, 'School'), h('span', {}, 'Register, or manage your diary.'), h('span', { class: 'go' }, 'Open as a school'), art('school'))),
@@ -99,19 +107,21 @@ const keepBox = short => h('label', { class: 'tick', for: 'keep' }, h('input', {
 function enter(role) {
   const staff = role === 'staff';
   gate(staff ? 'teacher' : 'student', staff ? 'Teacher' : 'Student', staff ? 'Use the staff code and password from your school.' : 'Use the school code and password your school gave to everyone. You do not need an account.',
-    submit([field(staff ? 'Staff code' : 'School code', h('input', { id: 'code', name: 'username', required: true, autocomplete: 'username', autocapitalize: 'characters', spellcheck: 'false', maxlength: 40, placeholder: staff ? 'T-NAME-XXXXXX' : 'S-NAME-XXXXXX' })), field(staff ? 'Staff password' : 'School password', pw('password', 'current-password')), staff && keepBox(12)],
-      async (v, f) => { await api('POST', '/api/enter', { role, code: v('code'), password: v('password'), keep: !!f.querySelector('#keep')?.checked }); await inside(); }, 'Open the diary'), h('details', {}, h('summary', {}, 'Where do I get the code?'), h('p', {}, staff ? 'From your school office. A staff code starts with T. If yours starts with S, it is the student code.' : 'From your class teacher or the school office. A school code starts with S. Everyone in your school uses the same one.')));
+    swapNote(), submit([field(staff ? 'Staff code' : 'School code', h('input', { id: 'code', name: 'username', required: true, autocomplete: 'username', autocapitalize: 'characters', spellcheck: 'false', maxlength: 40, placeholder: staff ? 'T-NAME-XXXXXX' : 'S-NAME-XXXXXX' })), field(staff ? 'Staff password' : 'School password', pw('password', 'current-password')), staff && keepBox(12)],
+      async (v, f) => { const c = v('code').trim().toUpperCase(); if (staff && c.startsWith('S-')) throw new Error('That is the student code. The staff code starts with T.'); if (!staff && c.startsWith('T-')) throw new Error('That is the staff code. Go back and choose Teacher.'); await api('POST', '/api/enter', { role, code: v('code'), password: v('password'), keep: !!f.querySelector('#keep')?.checked }); await inside(); }, 'Open the diary'), h('details', {}, h('summary', {}, 'Where do I get the code?'), h('p', {}, staff ? 'From your school office. A staff code starts with T. If yours starts with S, it is the student code.' : 'From your class teacher or the school office. A school code starts with S. Everyone in your school uses the same one.')));
 }
-function school(mode = 'in', ticket, mail) {
+function school(mode, ticket, mail) {
+  if (!mode) { const w = brief.get('waiting'); if (w && w.until > Date.now()) return school(w.mode, w.ticket, w.mail); mode = 'in'; }
+  brief.set('waiting', mode === 'code' || mode === 'reset' ? { mode, ticket, mail, until: brief.get('waiting')?.ticket === ticket ? brief.get('waiting').until : Date.now() + 15 * 6e4 } : null);
   const mailBox = field('School email', h('input', { id: 'email', type: 'email', required: true, autocomplete: 'username', maxlength: 200, value: mail || '' })), sw = (t, m) => h('button', { class: 'plain', onclick: () => school(m) }, t);
-  if (mode === 'in') return gate('school', 'School', 'For the person who manages the school diary.', submit([mailBox, field('Password', pw('password', 'current-password')), keepBox(8)], async (v, f) => { await api('POST', '/api/school/login', { email: v('email'), password: v('password'), keep: f.querySelector('#keep').checked }); await inside(); }, 'Sign in'), h('div', { class: 'row' }, sw('Register a new school', 'new'), sw('Forgot password', 'forgot')));
-  if (mode === 'new') return gate('school', 'Register a school', 'We will send a 6-digit code to the school email to confirm it.', submit([field('School name', h('input', { id: 'name', required: true, minlength: 3, maxlength: 100, autocomplete: 'organization' })), mailBox, field('Choose a password', pw('password', 'new-password'), 'At least 10 characters. Keep it with the school office only.'),
-    h('label', { class: 'tick', for: 'agree' }, h('input', { type: 'checkbox', id: 'agree', required: true }), h('span', {}, 'I am allowed to act for this school, and I accept the ', h('a', { href: '#terms', target: '_blank' }, 'terms'), ' and ', h('a', { href: '#privacy', target: '_blank' }, 'privacy policy'), '.'))],
+  if (mode === 'in') return gate('school', 'School', 'For the person who manages the school diary.', swapNote(), submit([mailBox, field('Password', pw('password', 'current-password')), keepBox(8)], async (v, f) => { await api('POST', '/api/school/login', { email: v('email'), password: v('password'), keep: f.querySelector('#keep').checked }); await inside(); }, 'Sign in'), h('div', { class: 'row' }, sw('Register a new school', 'new'), sw('Forgot password', 'forgot')));
+  if (mode === 'new') return gate('school', 'Register a school', 'We will send a 6-digit code to the school email to confirm it.', swapNote(), submit([field('School name', h('input', { id: 'name', required: true, minlength: 3, maxlength: 100, autocomplete: 'organization' })), mailBox, field('Choose a password', pw('password', 'new-password'), 'At least 10 characters. Keep it with the school office only.'),
+    h('label', { class: 'tick', for: 'agree' }, h('input', { type: 'checkbox', id: 'agree', required: true }), h('span', {}, 'I am 18 or older, I am allowed to act for this school, and I accept the ', h('a', { href: '#terms', target: '_blank' }, 'terms'), ' and ', h('a', { href: '#privacy', target: '_blank' }, 'privacy policy'), '.'))],
     async (v, f) => { const r = await api('POST', '/api/school/register', { name: v('name'), email: v('email'), password: v('password'), agree: f.querySelector('#agree').checked }); school('code', r.ticket, v('email')); }, 'Send my code'), h('div', { class: 'row' }, sw('I already have a school diary', 'in')));
   if (mode === 'forgot') return gate('school', 'Forgot password', 'We will send a code to the school email if it has a diary.', submit([mailBox], async v => { const r = await api('POST', '/api/school/forgot', { email: v('email') }); school('reset', r.ticket, v('email')); }, 'Send my code'));
   const code = field('6-digit code', h('input', { id: 'code', required: true, inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 6, pattern: '[0-9]{6}' }), 'It works for 15 minutes. Check the spam folder too.');
-  if (mode === 'code') return gate('school', 'Check your email', `We sent a code to ${mail}.`, submit([code], async v => { await api('POST', '/api/school/verify', { ticket, code: v('code') }); await inside(); }, 'Confirm and open'));
-  gate('school', 'Choose a new password', `If ${mail} has a diary, a code is on its way.`, submit([code, field('New password', pw('password', 'new-password'), 'At least 10 characters.')], async v => { await api('POST', '/api/school/reset', { ticket, code: v('code'), password: v('password') }); await inside(); }, 'Save and sign in'));
+  if (mode === 'code') return gate('school', 'Check your email', `We sent a code to ${mail}.`, submit([code], async v => { await api('POST', '/api/school/verify', { ticket, code: v('code') }); brief.set('waiting', null); await inside(); }, 'Confirm and open'), h('div', { class: 'row' }, sw('No code? Start again', 'new'), sw('I already have a school diary', 'in')));
+  gate('school', 'Choose a new password', `If ${mail} has a diary, a code is on its way.`, submit([code, field('New password', pw('password', 'new-password'), 'At least 10 characters.')], async v => { await api('POST', '/api/school/reset', { ticket, code: v('code'), password: v('password') }); brief.set('waiting', null); await inside(); }, 'Save and sign in'), h('div', { class: 'row' }, sw('No code? Send it again', 'forgot'), sw('Back to sign in', 'in')));
 }
 function legal(which) {
   const [title, date, parts] = LEGAL[which], fill = s => s.replaceAll('{op}', site.operatorName || 'The site owner').replaceAll('{mail}', site.contactEmail || 'the contact address on this site');
@@ -119,20 +129,21 @@ function legal(which) {
 }
 
 /* ---------- inside the diary ---------- */
-async function inside() { picked = false; me = await api('GET', '/api/me'); room = null; editing = null; form = null; tab = 'day'; pickDay = today(); items = []; loaded = 0; cls = null; go('diary', true); }
+async function inside() { picked = false; me = await api('GET', '/api/me'); room = null; editing = null; form = null; brief.set('waiting', null); tab = 'day'; pickDay = day0 = today(); items = []; loaded = 0; cls = null; go('diary', true); }
 // The first time a student opens the diary on this device, ask for the class instead of guessing.
 let picked = false;                                            // still works when the browser refuses to remember things
 const chosen = () => picked || me.classes.length < 2 || me.classes.some(c => c.id === store.get('class:' + me.school, null));
 function whichClass() {
-  gate('student', 'Which class are you in?', 'You only choose once. You can change it at the top of the diary.', h('div', { class: 'chips big' }, me.classes.map(c => h('button', { onclick: safely(async () => { store.set('class:' + me.school, c.id); cls = c.id; loaded = 0; picked = true; await route(); }) }, c.name))));
+  gate('student', 'Which class are you in?', 'You only choose once. You can change it at the top of the diary.', h('div', { class: 'chips big' }, me.classes.map(c => h('button', { onclick: safely(async () => { store.set('class:' + me.school, c.id); cls = c.id; loaded = 0; picked = true; await route(); }) }, c.name))), h('button', { class: 'plain', id: 'gate-leave', onclick: leave }, 'Close diary'));
 }
-async function load() {
+async function load(again) {
   if (!me.classes.length) { loaded = Date.now(); return items = []; }
   if (!me.classes.some(c => c.id === cls)) cls = store.get('class:' + me.school, null);
   if (!me.classes.some(c => c.id === cls)) cls = me.classes.find(c => me.role !== 'staff' || me.teachers.find(t => t.id === me.me)?.classes.includes(c.id))?.id || me.classes[0].id;
   since = store.get('seen:' + cls, 0);
   lo = plus(today(), -200); hi = plus(today(), 200);
-  items = (await api('GET', `/api/items?class=${cls}&from=${lo}&to=${hi}`)).items;
+  try { items = (await api('GET', `/api/items?class=${cls}&from=${lo}&to=${hi}`)).items; }
+  catch (x) { if (x.status !== 404 || again) throw x; me = await api('GET', '/api/me'); if (!me.role) throw x; cls = null; return load(true); }   // the school removed this class a moment ago
   if (pickDay < lo || pickDay > hi) await fetchMore(plus(pickDay, -30), plus(pickDay, 30));
   loaded = Date.now();
   store.set('seen:' + cls, Date.now());
@@ -227,23 +238,25 @@ function diary() {
 function postForm() {
   const boss = me.role === 'school', order = boss ? ['notice', 'event', ...Object.keys(ONE).filter(k => k !== 'notice' && k !== 'event')] : Object.keys(ONE), t = me.teachers.find(x => x.id === me.me), i = editing || {};
   const cs = me.classes.filter(c => boss || t.classes.includes(c.id)), ss = me.subjects.filter(s => boss || t.subjects.includes(s.id)), last = store.get('last', {});
-  if (!cs.length || !ss.length) return h('main', { class: 'band' }, h('div', { class: 'in' }, h('p', { class: 'alert' }, boss ? 'Add at least one class and one subject first, under Classes and subjects.' : 'You have no class or subject right now. Ask the school office to add them to your name.')));
-  let files = [], drop = [];
-  const list = h('div', { class: 'chips' }), chip = (f, off, id) => h('span', { class: 'chip' }, isPhoto(f) || f.thumb ? h('img', { src: f.thumb || fileUrl(f), alt: '' }) : icon('file'), f.name, h('button', { type: 'button', 'aria-label': 'Remove ' + f.name, id, onclick: off }, '×'));
-  const drawFiles = () => list.replaceChildren(...(i.files || []).filter(f => !drop.includes(f.id)).map(f => chip(f, () => { drop.push(f.id); drawFiles(); }, 'drop-' + f.id)), ...files.map(f => chip(f, () => { files = files.filter(x => x !== f); drawFiles(); })));
+  if (!cs.length || !ss.length) return h('main', { class: 'band' }, h('div', { class: 'in' }, h('p', { class: 'alert' }, boss ? 'Add at least one class and one subject first. You will find both in the School office.' : 'You have no class or subject right now. Ask the school office to add them to your name.')));
+  // What is typed and added here is remembered until it is posted, even after a refresh or a look at the diary.
+  const mine = me.school + '|' + (me.me || me.role), old = !editing && brief.get('draft'), draft = old?.mine === mine && (old.title || old.details || old.link || old.files.length) ? old : null, files = draft?.files || [], drop = [];
+  const keep = () => { if (i.id) return; const g = x => f.querySelector('#' + x).value; brief.set('draft', { mine, type: now(), class: g('class'), subject: g('subject'), title: g('title'), details: g('details'), day: g('day'), made: today(), due: g('due'), link: g('link'), pin: pinTick.checked, until: g('until'), files: files.map(({ id, name, size, mime }) => ({ id, name, size, mime })) }); };
+  const list = h('div', { class: 'chips' }), chip = (f, off, id) => h('span', { class: 'chip' }, f.thumb || id && isPhoto(f) ? h('img', { src: f.thumb || fileUrl(f), alt: '' }) : icon('file'), f.name, h('button', { type: 'button', 'aria-label': 'Remove ' + f.name, id, onclick: off }, '×'));
+  const drawFiles = () => list.replaceChildren(...(i.files || []).filter(f => !drop.includes(f.id)).map(f => chip(f, () => { drop.push(f.id); drawFiles(); }, 'drop-' + f.id)), ...files.map(f => chip(f, () => { files.splice(files.indexOf(f), 1); drawFiles(); keep(); })));
   const subj = field('Subject', choose('subject', ss.map(s => [s.id, s.name]), i.subject || last.subject)), dueBox = field('Due date', h('input', { type: 'date', id: 'due', ...DATES, value: i.due || '' }), 'Leave empty if there is none.');
   const kind = i.type || (boss ? 'notice' : last.type) || 'homework', type = h('fieldset', { id: 'types' }, h('legend', {}, 'What are you adding?'), h('div', { class: 'tiles' }, order.map(k => [k, ONE[k]]).map(([k, t]) => h('label', { class: 'tile' }, h('input', { type: 'radio', name: 'type', id: 'type-' + k, value: k, checked: k === kind, onchange: () => sync() }), icon(k), h('span', {}, t)))));
   const pinTick = h('input', { type: 'checkbox', id: 'pin', checked: !!i.pin, onchange: () => sync() }), pinDay = field('Keep it on top until', h('input', { type: 'date', id: 'until', ...DATES, value: i.pin || plus(today(), 7) })), pinBox = h('div', { class: 'important' }, h('label', { class: 'tick', for: 'pin' }, pinTick, h('span', {}, h('b', {}, 'Important announcement'), h('small', {}, 'Shows at the top of the diary for every student and teacher it is for.'))), pinDay);
-  const now = () => type.querySelector('input:checked').value, sync = () => { subj.hidden = now() === 'event' || now() === 'notice'; dueBox.hidden = !HAS_DUE.includes(now()); pinBox.hidden = !boss || !subj.hidden; pinDay.hidden = !pinTick.checked; }; sync(); drawFiles();
+  const now = () => type.querySelector('input:checked').value, sync = () => { subj.hidden = now() === 'event' || now() === 'notice'; dueBox.hidden = !HAS_DUE.includes(now()); pinBox.hidden = !boss || !subj.hidden; pinDay.hidden = !pinTick.checked; };
   const busy = h('p', { class: 'busy', role: 'status', hidden: true });
   async function add(picked) {
     uploading++;
     for (const raw of picked) {
       if (files.length + (i.files || []).length - drop.length >= 10) { toast('You can add up to 10 files.'); break; }
       busy.hidden = false; busy.textContent = `Adding ${raw.name}…`;
-      const f = await shrink(raw);
+      const f = await shrink(raw).catch(() => raw);
       if (f.size > 10 * 1024 * 1024) { toast(`${raw.name} is larger than 10 MB.`); continue; }
-      try { const got = await api('POST', '/api/files?name=' + encodeURIComponent(f.name), null, f); if (SHOWN.includes(got.mime)) got.thumb = URL.createObjectURL(f); files.push(got); drawFiles(); toast('Added.'); } catch (x) { toast(`${raw.name}: ${x.message}`); }
+      try { const got = await api('POST', '/api/files?name=' + encodeURIComponent(f.name), null, f); if (SHOWN.includes(got.mime)) got.thumb = URL.createObjectURL(f); files.push(got); drawFiles(); keep(); if (form && !form.isConnected && !i.id) form = null; toast('Added.'); } catch (x) { toast(`${raw.name}: ${x.message}`); }
     }
     uploading--; if (!uploading) busy.hidden = true;
   }
@@ -259,17 +272,25 @@ function postForm() {
   async v => {
     const n = visit; if (uploading) throw new Error('A file is still uploading. Please wait a moment, then press the button again.');
     const b = { class: v('class'), subject: v('subject'), type: now(), title: v('title'), details: v('details'), day: v('day'), due: HAS_DUE.includes(now()) ? v('due') : '', link: v('link'), pin: !pinBox.hidden && pinTick.checked ? v('until') : '', files: files.map(x => x.id), dropFiles: drop };
-    await api(editing ? 'PUT' : 'POST', '/api/items' + (editing ? '/' + editing.id : ''), b);
-    toast(editing ? 'Changes saved.' : 'Posted to the diary.', 'See it', () => { if (!me?.role) return; pickDay = b.day; tab = 'day'; if (b.class && b.class !== cls) { cls = b.class; loaded = 0; } go('day'); }); store.set('last', { class: b.class, subject: b.subject, type: b.type }); if (n === visit) { if (b.class) cls = b.class; editing = null; form = null; } await load(); await reach(b.day); redraw(n);
+    try { await api(i.id ? 'PUT' : 'POST', '/api/items' + (i.id ? '/' + i.id : ''), b); }
+    catch (x) { if ([403, 404].includes(x.status) && me?.role) { const w = JSON.stringify(me); me = await api('GET', '/api/me'); if (JSON.stringify(me) !== w && n === visit) { form = null; loaded = 0; await load(); draw(); toast(x.message); return; } } throw x; }
+    if (!i.id) brief.set('draft', null);
+    toast(i.id ? 'Changes saved.' : 'Posted to the diary.', 'See it', () => { if (!me?.role) return; pickDay = b.day; tab = 'day'; if (b.class && b.class !== cls) { cls = b.class; loaded = 0; } go('day'); }); store.set('last', { class: b.class, subject: b.subject, type: b.type }); if (n === visit) { if (b.class) cls = b.class; editing = null; form = null; } await load(); await reach(b.day); redraw(n);
   }, editing ? 'Save changes' : 'Post to the diary');
+  if (draft) {
+    const set = (x, v) => { const el = f.querySelector('#' + x); if (el.tagName !== 'SELECT' || [...el.options].some(o => o.value === v)) el.value = v; };
+    if (type.querySelector('#type-' + draft.type)) type.querySelector('#type-' + draft.type).checked = true;
+    for (const x of ['class', 'subject', 'title', 'details', 'due', 'link', 'until']) set(x, draft[x]); set('day', draft.day === draft.made ? today() : draft.day); pinTick.checked = draft.pin;
+  }
+  sync(); drawFiles(); f.addEventListener('input', keep); f.addEventListener('change', keep);
   f.addEventListener('paste', e => { const l = [...e.clipboardData?.files || []]; if (l.length) { e.preventDefault(); add(l); } });
   const recent = items.filter(x => boss || x.teacher === me.me).sort((a, b) => b.created - a.created).slice(0, 6);
-  return h('main', { class: 'band' }, h('div', { class: 'in cols' }, h('div', {}, h('h2', {}, editing ? 'Edit this post' : boss ? 'Make an announcement' : 'Add to the diary'), f, editing && h('button', { class: 'plain', onclick() { editing = null; form = null; draw(); } }, 'Cancel editing')),
+  return h('main', { class: 'band' }, h('div', { class: 'in cols' }, h('div', {}, h('h2', {}, editing ? 'Edit this post' : boss ? 'Make an announcement' : 'Add to the diary'), draft && h('p', { class: 'swap kept' }, 'We kept what you were writing. ', h('button', { class: 'plain', id: 'fresh', onclick() { brief.set('draft', null); form = null; draw(); } }, 'Start fresh')), f, editing && h('button', { class: 'plain', onclick() { editing = null; form = null; draw(); } }, 'Cancel editing')),
     h('aside', {}, h('h3', {}, `${boss ? 'Latest posts' : 'Your latest posts'} in ${nameOf('classes', cls) || 'this class'}`), recent.length ? recent.map(x => h('div', { class: 'sheet one ' + paint(x.subject) }, h('p', { class: 'subj' }, nameOf('subjects', x.subject) || 'Whole school'), entry(x))) : h('p', { class: 'none' }, 'What you post will show here.'))));
 }
 function whoAreYou() {
   const use = async t => { me = await api('POST', '/api/staff/name', { teacher: t.id }); form = null; editing = null; if (!t.classes.includes(cls)) { cls = null; store.set('class:' + me.school, null); } await load(); go('post', true); };
-  gate('teacher', 'Who is teaching?', 'Choose your name. It will show beside the work you post.', me.teachers.length ? h('div', { class: 'chips big' }, me.teachers.map(t => h('button', { onclick: safely(() => use(t)) }, t.name))) : h('p', { class: 'alert' }, 'Your school has not added any teachers yet. Ask the school office to add your name.'));
+  gate('teacher', 'Who is teaching?', 'Choose your name. It will show beside the work you post.', me.teachers.length ? h('div', { class: 'chips big' }, me.teachers.map(t => h('button', { onclick: safely(() => use(t)) }, t.name))) : h('p', { class: 'alert' }, 'Your school has not added any teachers yet. Ask the school office to add your name.'), h('button', { class: 'plain', id: 'gate-leave', onclick: leave }, 'Not a teacher? Sign out'));
 }
 
 /* ---------- school control room ---------- */
@@ -330,7 +351,7 @@ function draw() {
   if (me.role !== 'student' && !room) room = start();
   const reading = me.role === 'student' || room === 'read' || room === 'post';
   const top = h('header', { class: 'top' }, h('div', { class: 'in' }, h('b', {}, me.school), h('button', { id: 'help', onclick: () => tour() }, 'Help'), reading && me.classes.length ? h('label', { for: 'cls' }, 'Class', choose('cls', me.classes.map(c => [c.id, c.name]), cls, { async onchange(e) { const v = visit; cls = e.target.value; store.set('class:' + me.school, cls); if (!editing) form = null; try { await load(); } catch (x) { toast(x.message); } redraw(v); } })) : null,
-    me.role === 'staff' && h('button', { id: 'who', 'aria-label': 'Change teacher. Now: ' + me.teachers.find(t => t.id === me.me).name, onclick: safely(async () => { me = await api('POST', '/api/staff/name', {}); form = null; editing = null; go('post', true); }) }, me.teachers.find(t => t.id === me.me).name), h('button', { id: 'leave', onclick: safely(async () => { await api('POST', '/api/leave'); toastBox.className = ''; me = null; go('home', true); }) }, me.role === 'student' ? 'Close diary' : 'Sign out')));
+    me.role === 'staff' && h('button', { id: 'who', 'aria-label': 'Change teacher. Now: ' + me.teachers.find(t => t.id === me.me).name, onclick: safely(async () => { me = await api('POST', '/api/staff/name', {}); form = null; editing = null; go('post', true); }) }, me.teachers.find(t => t.id === me.me).name), h('button', { id: 'leave', onclick: leave }, me.role === 'student' ? 'Close diary' : 'Sign out')));
   const keys = me.role === 'staff' ? ['post', 'read'] : MENU, menu = me.role !== 'student' && h('nav', { class: 'tabs', 'aria-label': 'Menu' }, h('div', { class: 'in' }, keys.map(k => h('button', { id: 'room-' + k, 'aria-current': (MENU.includes(room) ? room : 'office') === k ? 'page' : null, onclick() { editing = null; form = null; editT = null; room === k && k !== 'read' ? (visit++, draw()) : go(k); } }, icon(k), me.role === 'school' && ROOMS[k][2] || ROOMS[k][0]))));
   if (!me.classes.length && reading) return page([top, menu], h('main', { class: 'band' }, h('p', { class: 'alert' }, 'This school has no classes yet.')));
   if (me.role === 'student' || room === 'read') { const [nav, body] = diary(), hidden = store.get('hidden', []), pins = items.filter(i => i.pin && i.pin >= today() && !hidden.includes(i.id)); if (pins.length && tab === 'day') body.prepend(h('section', { class: 'pins', 'aria-label': 'Important announcements' }, pins.map(i => h('div', { class: 'pinned' }, icon('notice'), h('div', {}, h('h3', {}, i.title), i.details && h('p', { class: 'det' }, i.details), h('p', { class: 'meta' }, i.type === 'event' ? `Event on ${nice(i.day)}, from ${i.by}` : `From ${i.by}, ${nice(i.day)}`), i.files.some(isPhoto) && h('div', { class: 'photos' }, i.files.filter(isPhoto).map((f, n, all) => h('button', { 'aria-label': 'Open photo ' + f.name, onclick: () => album(all, n) }, h('img', { src: fileUrl(f), alt: '' }))))), h('button', { 'aria-label': 'I have read it: ' + i.title, onclick() { store.set('hidden', [...store.get('hidden', []), i.id].slice(-300)); draw(); toast('Hidden from the top. It is still in Notices or Events.', 'Undo', () => { store.set('hidden', store.get('hidden', []).filter(x => x !== i.id)); if (me?.role) draw(); }); } }, 'I have read it'))))); page([top, menu, nav], body); }
@@ -380,28 +401,42 @@ async function tour() {
 
 const start = () => me.role === 'student' ? 'day' : me.role === 'staff' ? 'post' : 'office';
 const VIEWS = ['day', ...Object.keys(TYPES)];
-addEventListener('hashchange', () => { endTour(); document.querySelector('dialog.share')?.close(); });
+addEventListener('hashchange', () => { endTour(); closeAll(); });
 async function route() {
   const p = location.hash.slice(1) || (me?.role ? 'diary' : 'home'), top = () => { scrollTo(0, 0); requestAnimationFrame(() => scrollTo(0, 0)); };
-  document.title = 'Bellbook school diary'; const v = ++visit;
+  document.title = 'Bellbook school diary'; const v = ++visit; inDiary = false;
   if (p === 'privacy' || p === 'terms') { legal(p); document.title = LEGAL[p][0] + ', Bellbook'; return top(); }
-  if (me?.role && p !== 'home') {
+  if (me?.role && DOORS[p] === me.role) return go(start(), true);      // already in: this door opens straight away
+  if (me?.role && p !== 'home' && !DOORS[p]) {
     const staff = me.role === 'staff', view = VIEWS.includes(p), menu = me.role !== 'student' && Object.hasOwn(ROOMS, p) && (!staff || p === 'post' || p === 'read');
     if (!view && !menu) return go(start(), true);
     if (view) { if (tab !== p) fSub = fText = fDay = ''; tab = p; if (me.role !== 'student') room = 'read'; } else { room = p; if (p === 'read') tab = 'day'; }
     if (room !== 'post') { editing = null; form = null; } if (room !== 'add-teacher') editT = null;
     if (me.role === 'student' && !chosen()) { whichClass(); return top(); }
-    if (!loaded) { try { await load(); } catch (x) { toast(x.message); } if (v !== visit) return; }
+    inDiary = true; if (!loaded) {
+      try { await load(); } catch (x) { if (v !== visit || !me?.role) return; inDiary = false; show(h('main', { class: 'gate card' }, h('div', { class: 'inner' }, h('div', {}, h('h2', {}, 'The diary did not open'), h('p', { class: 'lead' }, x.message), h('div', { class: 'row' }, h('button', { class: 'main', id: 'retry', onclick: () => route() }, 'Try again'), h('button', { class: 'plain', id: 'gate-leave', onclick: leave }, 'Sign out')))))); return top(); }
+      if (v !== visit) return;
+    }
     draw(); return top();
   }
   if (p === 'student') enter('student'); else if (p === 'teacher') enter('staff'); else if (p === 'school') school(); else if (p !== 'home') return go('home', true); else home();
   top();
 }
-addEventListener('hashchange', route);
-// A diary left open is refreshed when someone comes back to it.
-document.addEventListener('visibilitychange', safely(async () => { if (!document.hidden && me?.role && loaded && Date.now() - loaded > 12e4 && room !== 'post' && (me.role === 'student' || room === 'read')) { const v = visit; await load(); redraw(v); } }));
-(async () => {
-  try { [site, me] = await Promise.all([api('GET', '/api/site'), api('GET', '/api/me')]); } catch (x) { toast(x.message); }
-  route();
+addEventListener('hashchange', () => { if (site.ready) route(); });
+// Coming back to an open tab: another tab may have signed in as someone else, and there may be new posts.
+document.addEventListener('visibilitychange', safely(async () => {
+  if (document.hidden || !me?.role) return;
+  const v = visit, was = [me.role, me.school, me.me || ''].join(), now = await api('GET', '/api/me');
+  if (v !== visit || !me?.role) return;
+  if ([now.role, now.school, now.me || ''].join() !== was) { me = now.role ? now : null; closeAll(); room = null; editing = null; form = null; items = []; loaded = 0; cls = null; picked = false; toast(me ? `This browser is now signed in as ${AS()}.` : 'You were signed out. Please sign in again.'); return !me && inDiary ? go('home', true) : inDiary ? go('diary', true) : route(); }
+  const listsChanged = JSON.stringify(now) !== JSON.stringify(me); me = now;
+  if (day0 !== today()) { if (pickDay === day0) pickDay = today(); day0 = today(); loaded &&= 1; }        // left open overnight
+  if (listsChanged && inDiary) { if (!editing) form = null; if (!me.classes.some(c => c.id === cls)) loaded = 0; if (!loaded) await load(); if (v === visit && !document.querySelector('.job input:focus, .job form')) draw(); }
+  if (inDiary && loaded && Date.now() - loaded > 12e4 && room !== 'post' && (me.role === 'student' || room === 'read')) { await load(); redraw(v); }
+}));
+(async function begin() {
+  try { [site, me] = await Promise.all([api('GET', '/api/site'), api('GET', '/api/me')]); }
+  catch (x) { return show(h('main', { class: 'gate card' }, h('div', { class: 'inner' }, h('div', {}, h('h1', {}, 'Bellbook did not load'), h('p', { class: 'lead' }, x.message), h('button', { class: 'main', id: 'retry', onclick: begin }, 'Try again'))))); }
+  site.ready = true; route();
 })();
 }

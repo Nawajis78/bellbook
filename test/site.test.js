@@ -135,6 +135,12 @@ test('forgotten password works and signs out the old session', async () => {
   assert.equal((await x('POST', '/api/school/reset', { ticket: r.json.ticket, code, password: 'brand-new-secret' })).status, 200);
   assert.equal((await B.boss('GET', '/api/me')).json.role, null); B.boss = x;
 });
+test('signing in as someone else ends the first sign-in, and a wrong password does not', async () => {
+  const x = browser(); await x('POST', '/api/enter', { role: 'staff', code: A.me.staffCode, password: 'teacher-pass' }); const old = x.setCookie.split(';')[0];
+  assert.equal((await x('POST', '/api/enter', { role: 'student', code: A.me.studentCode, password: 'wrong' })).status, 401); assert.equal((await x('GET', '/api/me')).json.role, 'staff');
+  await x('POST', '/api/enter', { role: 'student', code: A.me.studentCode, password: 'student-pass' }); assert.equal((await x('GET', '/api/me')).json.role, 'student');
+  assert.equal((await fetch(base + '/api/me', { headers: { cookie: old } }).then(r => r.json())).role, null, 'the old one no longer works');
+});
 test('a sign-in lasts 30 days for students, and for others only when they ask', async () => {
   const days = b => Number(b.setCookie.match(/Max-Age=(\d+)/)[1]) / 86400, x = browser(), t = browser(), k = browser(), s = browser();
   for (const [b, keep] of [[t, undefined], [k, true]]) assert.equal((await b('POST', '/api/enter', { role: 'staff', code: A.me.staffCode, password: 'teacher-pass', keep })).status, 200);
@@ -160,6 +166,23 @@ test('two schools can never have the same code, even after many resets', async (
   for (const x of [twin, C]) assert.equal((await x.boss('POST', '/api/school/delete', { password: 'a-long-secret-1' })).status, 200);
 });
 test('students and teachers cannot share one password', async () => assert.equal((await A.boss('POST', '/api/school/access', { who: 'staff', password: 'student-pass' })).status, 400));
+test('the usual tricks hackers try on a new app do not work', async () => {
+  const x = browser(), evil = { role: 'school', admin: true, isAdmin: true, school: B.me.id, id: 'a'.repeat(24) };
+  for (const p of ['/admin', '/api/admin', '/api/users', '/.git/config', '/.env', '/wp-admin', '/api/school', '/server/routes.js', '/api/items/../school/access']) assert.equal((await x('GET', p)).status, 404, p);
+  await x('POST', '/api/enter', { ...evil, code: A.me.studentCode, password: 'student-pass', role: 'student' }); assert.equal((await x('GET', '/api/me')).json.role, 'student'); assert.equal((await x('POST', '/api/teachers', { ...evil, name: 'Me' })).status, 403);
+  for (const role of ['school', 'admin', ['staff'], { a: 1 }]) assert.equal((await browser()('POST', '/api/enter', { role, code: A.me.staffCode, password: 'teacher-pass' })).status, 401, 'made-up role');
+  for (const id of [A.item, A.file, 'f'.repeat(24)]) for (const k of ['items', 'files']) assert.ok([401, 404].includes((await browser()('GET', `/api/${k}/${id}`)).status));
+  assert.equal((await A.teacher('POST', '/api/items', { ...A.post, ...evil, teacher: 'someone', by: 'Principal', school: 'x' })).status, 200); assert.equal((await A.student('GET', A.list)).json.items.some(i => i.by === 'Principal'), false, 'a teacher cannot sign as someone else through hidden fields');
+  assert.equal((await A.teacher('POST', '/api/files?name=selfie.jpg.php', Buffer.from('<?php system($_GET[1]); ?>'))).status, 415);
+  // the right code sent 25 times at once makes one school; wrong codes sent at once still get only five tries
+  const r = await browser()('POST', '/api/school/register', { name: 'Race School', email: 'race@school.example', password: 'a-long-secret-1', agree: true }), code = outbox.at(-1).text.match(/\d{6}/)[0];
+  const many = await Promise.all(Array.from({ length: 25 }, () => browser()('POST', '/api/school/verify', { ticket: r.json.ticket, code }))); assert.equal(many.filter(m => m.status === 200).length, 1, many.map(m => m.status).join()); assert.ok(many.every(m => [200, 400].includes(m.status)));
+  assert.equal((await one('SELECT COUNT(*) n FROM schools WHERE email=?', 'race@school.example')).n, 1);
+  const f = await browser()('POST', '/api/school/forgot', { email: 'race@school.example' }), c2 = outbox.at(-1).text.match(/\d{6}/)[0], wrong = Array.from({ length: 20 }, (_, i) => String((Number(c2) + 1 + i) % 1e6).padStart(6, '0'));
+  await Promise.all(wrong.map(code => browser()('POST', '/api/school/verify', { ticket: f.json.ticket, code }))); await Promise.all(wrong.map(code => browser()('POST', '/api/school/reset', { ticket: f.json.ticket, code, password: 'a-long-secret-2' })));
+  assert.equal((await browser()('POST', '/api/school/reset', { ticket: f.json.ticket, code: c2, password: 'a-long-secret-2' })).status, 400, 'locked after five wrong tries');
+  const boss = browser(); await boss('POST', '/api/school/login', { email: 'race@school.example', password: 'a-long-secret-1' }); assert.equal((await boss('POST', '/api/school/delete', { password: 'a-long-secret-1' })).status, 200);
+});
 test('nothing secret is stored in readable form', async () => { const s = JSON.stringify([await all('SELECT * FROM schools'), await all('SELECT * FROM sessions'), await all('SELECT * FROM pending'), await all('SELECT * FROM hits')]); for (const x of ['a-long-secret-1', 'student-pass', 'teacher-pass', '10.0.0.']) assert.ok(!s.includes(x), x); });
 test('safe headers and cookies, and private files are not served', async () => {
   const r = await browser()('GET', '/'); assert.equal(r.status, 200); for (const k of ['content-security-policy', 'x-content-type-options', 'x-frame-options', 'referrer-policy']) assert.ok(r.headers.get(k), k);

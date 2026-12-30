@@ -98,6 +98,10 @@ async function readPost(b, s) {
   if (pin && !general) no('Only events and notices can be marked as important.');
   return { pin, type, cls, subject, title: text(b.title, 'Title', 1, 150), details: text(b.details, 'Details', 0, 4000), link: link(b.link), day: d, due };
 }
+async function ready(ids, s) {                               // a file that is gone must not vanish from a post without a word
+  if (!Array.isArray(ids)) return;
+  for (const f of ids.slice(0, 10)) if (typeof f !== 'string' || !await one('SELECT id FROM files WHERE id=? AND school=? AND session=? AND item IS NULL', f, s.school, s.id)) no('A file you added is no longer available. Remove it and add it again.');
+}
 async function attach(ids, item, s) {
   if (!Array.isArray(ids)) return;
   for (const f of ids.slice(0, 10)) if (typeof f === 'string') await run('UPDATE files SET item=? WHERE id=? AND school=? AND session=? AND item IS NULL', item, f, s.school, s.id);
@@ -254,14 +258,14 @@ export const routes = {
   async 'POST /api/items'({ b, s }) {
     need(s, 'staff', 'school');
     await hit(`post:${s.school}`, config.maxPostsPerDay, 1440, 'Your school has reached today\'s posting limit.');
-    const p = await readPost(b, s), iid = id(), t = s.teacher && await one('SELECT name FROM teachers WHERE id=?', s.teacher);
+    const p = await readPost(b, s); await ready(b.files, s); const iid = id(), t = s.teacher && await one('SELECT name FROM teachers WHERE id=?', s.teacher);
     await run('INSERT INTO items(id,school,class,subject,type,title,details,link,day,due,teacher,teacher_name,created,pin) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)', iid, s.school, p.cls, p.subject, p.type, p.title, p.details, p.link, p.day, p.due, s.teacher || null, t?.name || 'School office', Date.now(), p.pin);
     await attach(b.files, iid, s);
     return { id: iid };
   },
   async 'PUT /api/items/:id'({ b, s, param }) {
     need(s, 'staff', 'school');
-    await ownPost(param, s); const p = await readPost(b, s);
+    await ownPost(param, s); const p = await readPost(b, s); await ready(b.files, s);
     await run('UPDATE items SET class=?,subject=?,type=?,title=?,details=?,link=?,day=?,due=?,pin=? WHERE id=? AND school=?', p.cls, p.subject, p.type, p.title, p.details, p.link, p.day, p.due, p.pin, param, s.school);
     if (Array.isArray(b.dropFiles)) for (const f of b.dropFiles.slice(0, 10)) if (typeof f === 'string') await batch(dropFiles('id=? AND item=? AND school=?').map(q => [q, f, param, s.school]));
     await attach(b.files, param, s);
@@ -301,6 +305,6 @@ export const routes = {
 async function takeCode(b, kind) {                            // five tries, fifteen minutes, one use
   const p = typeof b.ticket === 'string' && await one('UPDATE pending SET tries=tries+1 WHERE id=? AND kind=? AND expires>? RETURNING *', b.ticket, kind, Date.now());
   if (!p || p.tries > 5 || sha(p.id + String(b.code ?? '').trim()) !== p.code) throw new Refuse(400, 'That code is wrong or too old.');
-  await run('DELETE FROM pending WHERE id=?', p.id);
+  if (!await one('DELETE FROM pending WHERE id=? RETURNING id', p.id)) throw new Refuse(400, 'That code has already been used.');   // sent many times at once, it still works only once
   return p;
 }
