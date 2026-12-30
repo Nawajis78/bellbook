@@ -296,8 +296,9 @@ export const routes = {
     need(s, 'student', 'staff', 'school');
     const f = await mine('files', param, s);
     if (!f.item) throw new Refuse(404, 'That could not be found.');
-    const parts = await all('SELECT data FROM chunks WHERE file=? ORDER BY n', f.id);
-    return { file: { show: q.get('view') === '1' && SHOWN.includes(f.mime), name: f.name, mime: f.mime, data: Buffer.concat(parts.map(p => Buffer.from(p.data))) } };
+    // Sent piece by piece, so a big file never has to fit in memory at once.
+    const { n } = await one('SELECT COUNT(*) n FROM chunks WHERE file=?', f.id);
+    return { file: { show: q.get('view') === '1' && SHOWN.includes(f.mime), name: f.name, mime: f.mime, size: f.size, parts: n, part: async i => Buffer.from((await one('SELECT data FROM chunks WHERE file=? AND n=?', f.id, i)).data) } };
   },
 };
 

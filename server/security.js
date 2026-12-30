@@ -48,7 +48,7 @@ export const makeCookie = (value, seconds) => `${cookieName}=${value}; Path=/; H
 
 // Another website must not be able to send changes using a visitor's session (CSRF).
 export function sameSite(req) {
-  const origin = req.headers.origin, host = config.siteUrl || `http://${req.headers.host}`;
+  const origin = req.headers.origin, host = req.site;
   if (req.headers['x-requested-with'] !== 'bellbook') return false;
   return origin === host;
 }

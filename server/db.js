@@ -1,18 +1,15 @@
-import { createClient } from '@libsql/client';
-import { mkdirSync } from 'node:fs';
-import { config } from './config.js';
-
-if (config.dbUrl === 'file:data/bellbook.db') mkdirSync('data', { recursive: true });
-const db = createClient({ url: config.dbUrl, authToken: config.dbToken });
+// The diary talks to whichever database is plugged in: a file or hosted database (index.js), or Cloudflare storage (worker.js).
+let db;
+export const use = driver => { db = driver; };
 
 // Every value travels separately from the SQL text, which is what stops SQL injection.
-export const all = async (sql, ...args) => (await db.execute({ sql, args })).rows;
+export const all = async (sql, ...args) => db.all(sql, args);
 export const one = async (sql, ...args) => (await all(sql, ...args))[0];
-export const run = (sql, ...args) => db.execute({ sql, args });
-export const batch = list => db.batch(list.map(([sql, ...args]) => ({ sql, args })), 'write');
+export const run = async (sql, ...args) => { await db.all(sql, args); };
+export const batch = async list => db.batch(list);          // all of it happens, or none of it
 
 export async function setup() {
-  await db.executeMultiple(`
+  await db.script(`
   CREATE TABLE IF NOT EXISTS pending(id TEXT PRIMARY KEY, kind TEXT, name TEXT, email TEXT, pass TEXT, code TEXT, tries INTEGER DEFAULT 0, expires INTEGER);
   CREATE TABLE IF NOT EXISTS schools(id TEXT PRIMARY KEY, name TEXT, email TEXT UNIQUE, pass TEXT,
     student_code TEXT UNIQUE, student_pass TEXT, staff_code TEXT UNIQUE, staff_pass TEXT, created INTEGER);

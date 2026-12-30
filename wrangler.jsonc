@@ -1,0 +1,14 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "bellbook",
+  "main": "server/worker.js",
+  "compatibility_date": "2026-08-04",
+  "assets": { "directory": "public" },
+  "durable_objects": { "bindings": [{ "name": "DIARY", "class_name": "Diary" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Diary"] }],
+  // The free plan holds 1 GB, so the diary stops accepting files a little before that.
+  "vars": { "NODE_ENV": "production", "MAX_TOTAL_MB": "850", "MAX_SCHOOL_MB": "200" },
+  // BREVO_API_KEY, MAIL_FROM, CONTACT_EMAIL and OPERATOR_NAME are set in the Cloudflare dashboard, never here.
+  "keep_vars": true,
+  "observability": { "enabled": true }
+}

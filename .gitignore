@@ -5,3 +5,6 @@ data/
 !.env.example
 *.db
 *.db-*
+
+.wrangler/
+.dev.vars

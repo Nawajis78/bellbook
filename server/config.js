@@ -26,6 +26,12 @@ export function productionProblems(c = config) {
   if (!c.siteUrl.startsWith('https://')) p.push('SITE_URL must be set and start with https://');
   if (c.dbUrl.startsWith('file:') && e.ALLOW_FILE_DB !== '1') p.push('DATABASE_URL points to a local file. Many hosts erase local files on restart. Use a hosted database, or set ALLOW_FILE_DB=1 if your disk is permanent');
   if (!c.dbUrl.startsWith('file:') && !c.dbToken) p.push('DATABASE_TOKEN is missing');
+  return [...p, ...workerProblems(c)];
+}
+
+// On Cloudflare the address and the database are built in, so only these are needed.
+export function workerProblems(c = config) {
+  const p = [];
   if (!c.brevoKey) p.push('BREVO_API_KEY is missing, so verification emails cannot be sent');
   if (!c.mailFrom) p.push('MAIL_FROM is missing');
   if (!c.contactEmail) p.push('CONTACT_EMAIL is missing (shown in the privacy policy)');

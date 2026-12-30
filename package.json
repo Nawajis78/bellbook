@@ -11,9 +11,15 @@
     "start": "node server/index.js",
     "dev": "node server/index.js",
     "test": "node --test test/site.test.js",
-    "check": "node scripts/check.js"
+    "check": "node scripts/check.js",
+    "test:cloudflare": "TARGET=cloudflare node --test test/site.test.js",
+    "dev:cloudflare": "wrangler dev --var NODE_ENV:development",
+    "deploy": "wrangler deploy"
   },
   "dependencies": {
     "@libsql/client": "^0.18.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
   }
 }

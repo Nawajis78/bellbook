@@ -1,10 +1,9 @@
-import { test, before, after } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-Object.assign(process.env, { DATABASE_URL: 'file:' + (process.env.TMPDIR || '/tmp') + `/bellbook-test-${process.pid}.db`, PORT: '0', QUIET: '1', PROXY_HOPS: '1' });
-const { server } = await import('../server/index.js'), { outbox } = await import('../server/mail.js'), { one, all } = await import('../server/db.js');
-let base, n = 0;
-before(async () => { if (!server.listening) await new Promise(r => server.once('listening', r)); base = 'http://localhost:' + server.address().port; });
-after(() => server.close());
+// "npm test" checks the ordinary server. "npm run test:cloudflare" checks the same things inside Cloudflare's own runtime.
+const { base, outbox, one, all, stop } = await (await import(process.env.TARGET === 'cloudflare' ? './on-cloudflare.js' : './on-node.js')).start();
+let n = 0;
+after(stop);
 
 function browser(ip = `10.0.0.${++n}`) {
   let cookie = '';
